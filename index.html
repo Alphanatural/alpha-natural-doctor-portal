@@ -88,6 +88,147 @@ function orderPrintableHtml(o){
 
 
 
+<script>
+/* V97: Supabase-backed order submission, doctor My Orders, Admin Orders and status sync. */
+(function () {
+  'use strict';
+  const supa = () => window.anSupabase;
+  const money = v => Number(v || 0);
+  const escV97 = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const itemRows = async ids => {
+    if (!ids.length) return [];
+    const { data, error } = await supa().from('order_items').select('*').in('order_id', ids);
+    if (error) throw error;
+    return data || [];
+  };
+  function normalize(row, rows) {
+    const meta = row.order_data || {};
+    const lines = rows.filter(x => x.order_id === row.id).map(x => {
+      const d = x.item_data || {};
+      return { name: x.product_name || d.name || 'Product', qty: money(x.quantity ?? d.qty), price: money(x.unit_price ?? d.price), company: x.company_name || d.company || '' };
+    });
+    return {
+      ...meta,
+      id: meta.client_order_id || row.id,
+      cloudId: row.id,
+      doctorId: row.doctor_id,
+      doctor: meta.doctor || 'Doctor',
+      username: meta.username || '',
+      items: lines.length ? lines : (meta.items || []),
+      total: money(row.total ?? meta.total),
+      status: row.status || meta.status || 'New order',
+      date: row.created_at ? new Date(row.created_at).toLocaleString() : (meta.date || '')
+    };
+  }
+  async function fetchOrders(scope) {
+    const c = supa();
+    if (!c) throw new Error('Supabase is not connected. Please refresh and sign in again.');
+    let q = c.from('orders').select('id, doctor_id, status, total, order_data, created_at, updated_at').order('created_at', { ascending: false });
+    if (scope === 'doctor') {
+      if (!window.currentDoctor?.id) throw new Error('Doctor session not found. Please log in again.');
+      q = q.eq('doctor_id', window.currentDoctor.id);
+    }
+    const { data, error } = await q;
+    if (error) throw error;
+    const rows = data || [];
+    const children = await itemRows(rows.map(x => x.id));
+    return rows.map(x => normalize(x, children));
+  }
+  window.checkout = async function () {
+    const c = supa();
+    if (!window.currentDoctor?.id) { alert('Please log in with your approved doctor account before placing an order.'); showPage('account'); return; }
+    if (!c) { alert('Supabase connection is not ready. Please refresh and log in again.'); return; }
+    const d = window.currentDoctor;
+    if (!d.shippingAddress || !d.shipCity || !d.shipPin || !d.shipState) { alert('Please add your complete shipping address, city, PIN code and state in Doctor Account before placing an order.'); showPage('account'); return; }
+    const entries = Object.entries(cart).filter(([name, qty]) => Number(qty) > 0);
+    if (!entries.length) { alert('Your cart is empty. Please add products before submitting an order.'); return; }
+    const items = [];
+    for (const [name, qty] of entries) {
+      const p = products.find(x => x.name === name);
+      if (!p || p.hidden || hiddenForDoctor(d.username, name)) { alert('The product ' + name + ' is no longer available. Please review your cart.'); return; }
+      const quantity = Math.floor(Number(qty));
+      if (!Number.isFinite(quantity) || quantity < 1) { alert('Please enter a valid quantity for ' + name + '.'); return; }
+      items.push({ name, qty: quantity, price: priceFor(p), company: p.company || '' });
+    }
+    const total = items.reduce((sum, x) => sum + x.qty * x.price, 0);
+    const clientId = 'AN' + Date.now().toString();
+    const payload = {
+      client_order_id: clientId, doctor: d.name, username: d.username || d.email,
+      doctorMobile: d.mobile || '', clinic: d.clinic || '', medicalRegistrationNo: d.mrc || '',
+      gstNumber: d.gstNumber || '', clinicAddress: d.address || '',
+      shipping: { name: d.shipName || d.name, mobile: d.shipMobile || d.mobile, address: d.shippingAddress, city: d.shipCity, pin: d.shipPin, state: d.shipState },
+      items, total, status: 'New order', date: new Date().toISOString()
+    };
+    const button = document.querySelector('#cartPage button[onclick="checkout()"]');
+    if (button) { button.disabled = true; button.textContent = 'Submitting…'; }
+    try {
+      const { data: saved, error } = await c.from('orders').insert({ doctor_id: d.id, status: 'New order', total, order_data: payload }).select('id').single();
+      if (error) throw error;
+      const childPayload = items.map(x => ({ order_id: saved.id, product_name: x.name, company_name: x.company || null, quantity: x.qty, unit_price: x.price, line_total: x.qty * x.price, item_data: x }));
+      const { error: itemError } = await c.from('order_items').insert(childPayload);
+      if (itemError) {
+        console.error('Order saved but order items failed:', itemError);
+        alert('Order number ' + clientId + ' was saved, but its product details could not be saved: ' + itemError.message + '. Please contact Admin before placing it again.');
+      } else {
+        alert('Order submitted successfully. Order number: ' + clientId);
+      }
+      cart = {}; updateCount();
+      await window.renderMyOrders();
+      showPage('orders');
+    } catch (e) {
+      console.error('Supabase order submission failed:', e);
+      alert('Order was NOT confirmed. Supabase error: ' + (e.message || e) + '. Your cart has been kept.');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = 'Submit order request'; }
+    }
+  };
+  window.renderMyOrders = async function () {
+    const host = document.querySelector('#ordersPage .panel');
+    if (!host) return;
+    if (!window.currentDoctor?.id) { host.innerHTML = '<div class="empty">Please login to view your orders.</div>'; return; }
+    host.innerHTML = '<div class="empty">Loading your orders from server…</div>';
+    try {
+      const cloud = await fetchOrders('doctor');
+      orders = cloud;
+      host.innerHTML = cloud.length ? cloud.map(o => `<div class="cartrow" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${escV97(o.id)}</b><div class="pack">${escV97(o.date)} · ${(o.items||[]).map(i=>escV97(i.name)+' × '+i.qty).join(', ')}</div><b>₹${money(o.total).toFixed(2)}</b></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="pill">${escV97(o.status)}</span><button class="btn outline" onclick="toggleMyOrderDetails('${escV97(o.id)}')">View details</button><button class="btn outline" onclick="downloadOrderPdf('${escV97(o.id)}')">Generate PDF</button><button class="btn outline" onclick="shareOrderWhatsApp('${escV97(o.id)}')">Share WhatsApp</button><button class="btn outline" onclick="reorder('${escV97(o.id)}')">Order again</button></div><div id="myOrderDetail_${escV97(o.id)}" class="hidden" style="flex-basis:100%;background:#f7faf7;border:1px solid var(--line);border-radius:12px;padding:13px;margin-top:8px"></div></div>`).join('') : '<div class="empty">No orders found in your account yet.</div>';
+    } catch (e) {
+      console.error('Doctor orders load failed:', e);
+      host.innerHTML = '<div class="empty">Could not load orders from server: ' + escV97(e.message || e) + '</div>';
+    }
+  };
+  const baseRenderAdmin = window.renderAdminTab;
+  window.renderAdminTab = function () {
+    if (window.adminCurrentTab !== 'orders') return baseRenderAdmin.apply(this, arguments);
+    const host = document.getElementById('adminContent');
+    if (!host) return;
+    host.innerHTML = '<h3>Order management</h3><p class="pack">Loading orders from Supabase…</p>';
+    fetchOrders('admin').then(cloud => {
+      orders = cloud;
+      if (!window.adminOn || window.adminCurrentTab !== 'orders') return;
+      host.innerHTML = '<h3>Order management</h3>' + (cloud.length ? cloud.map(o => `<div class="cartrow v61-order-row"><div style="flex:1;min-width:190px"><b>${escV97(o.id)} · ${escV97(o.doctor)}</b><details style="margin-top:7px"><summary style="cursor:pointer;color:var(--green);font-weight:700">View full order details</summary><div class="pack" style="line-height:1.7;margin:8px 0"><b>Doctor details</b><br>Name: ${escV97(o.doctor)}<br>Username: ${escV97(o.username)}<br>Mobile: ${escV97(o.doctorMobile)}<br>Clinic: ${escV97(o.clinic)}<br>Medical Registration No.: ${escV97(o.medicalRegistrationNo)}<br>GSTIN: ${escV97(o.gstNumber)}<br>Clinic address: ${escV97(o.clinicAddress)}</div><div class="pack" style="line-height:1.7;margin:8px 0"><b>Shipping details</b><br>Recipient: ${escV97(o.shipping?.name)}<br>Mobile: ${escV97(o.shipping?.mobile)}<br>Address: ${escV97(o.shipping?.address)}<br>City: ${escV97(o.shipping?.city)}<br>PIN: ${escV97(o.shipping?.pin)}<br>State: ${escV97(o.shipping?.state)}</div><div class="pack"><b>Order items</b><br>${(o.items||[]).map(i=>escV97(i.name)+' × '+i.qty+' @ ₹'+money(i.price).toFixed(2)+' = ₹'+(money(i.qty)*money(i.price)).toFixed(2)).join('<br>')}</div><b>Order Total: ₹${money(o.total).toFixed(2)}</b></details></div><div style="display:flex;flex-direction:column;gap:6px;min-width:135px"><select class="select" onchange="updateOrderStatus('${escV97(o.cloudId)}',this.value)">${['New order','Confirmed','Dispatched','Delivered','Rejected'].map(x=>`<option ${o.status===x?'selected':''}>${x}</option>`).join('')}</select><small class="pack">${escV97(o.date)}</small></div></div>`).join('') : '<div class="empty">No orders received from doctors yet.</div>');
+    }).catch(e => { console.error('Admin orders load failed:', e); host.innerHTML = '<h3>Order management</h3><div class="empty">Could not load Supabase orders: ' + escV97(e.message || e) + '</div>'; });
+  };
+  window.updateOrderStatus = async function (cloudId, status) {
+    if (!window.adminOn || !supa()) { alert('Please sign in as Admin.'); return; }
+    const allowed = ['New order','Confirmed','Dispatched','Delivered','Rejected'];
+    if (!allowed.includes(status)) return;
+    try {
+      const { error } = await supa().from('orders').update({ status, updated_at: new Date().toISOString() }).eq('id', cloudId);
+      if (error) throw error;
+      alert('Order status updated: ' + status);
+      window.renderAdminTab();
+    } catch (e) { console.error('Order status update failed:', e); alert('Could not update order status: ' + (e.message || e)); }
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    const oldShowPage = window.showPage;
+    if (typeof oldShowPage === 'function' && !oldShowPage.__v97) {
+      const wrapped = function (p) { const r = oldShowPage.apply(this, arguments); if (p === 'orders' && window.currentDoctor?.id) window.renderMyOrders(); return r; };
+      wrapped.__v97 = true; window.showPage = wrapped;
+    }
+  });
+})();
+
+</script>
 </body></html>`;
 }
 function downloadOrderPdf(orderId){const o=getMyOrder(orderId);if(!o){alert('Order not found.');return;}const w=window.open('','_blank');if(!w){alert('Please allow pop-ups for this portal, then tap Generate PDF again.');return;}w.document.open();w.document.write(orderPrintableHtml(o));w.document.close();}
