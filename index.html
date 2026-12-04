@@ -77,9 +77,9 @@ function registerDoctor(){
 function doctorLogin(){const u=(document.getElementById('docUser')?.value||'').trim(),p=document.getElementById('docPass')?.value||'',d=doctors.find(x=>x.username===u&&x.password===p);if(!d){alert('Invalid username or password.');return}if(d.status!=='Approved'){alert('Your account is awaiting admin approval.');return}currentDoctor=d;document.getElementById('loginNav').textContent='Dr. '+d.name.split(' ')[0];alert('Login successful. Your assigned special prices are now active.');showPage('shop');renderProducts()}
 function doctorLogout(){currentDoctor=null;document.getElementById('loginNav').textContent='Login';cart={};updateCount();renderProducts();accountMode('login')}
 function renderMyOrders(){let el=document.querySelector('#ordersPage .panel');let mine=currentDoctor?orders.filter(o=>o.username===currentDoctor.username):[];el.innerHTML=mine.length?mine.slice().reverse().map(o=>`<div class="cartrow" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(o.id)}</b><div class="pack">${esc(o.date||'')} · ${(o.items||[]).map(i=>esc(i.name)+' × '+i.qty).join(', ')}</div><b>₹${Number(o.total||0).toFixed(2)}</b></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="pill">${esc(o.status||'New order')}</span><button class="btn outline" onclick="toggleMyOrderDetails('${esc(o.id)}')">View details</button><button class="btn outline" onclick="downloadOrderPdf('${esc(o.id)}')">Generate PDF</button><button class="btn outline" onclick="shareOrderWhatsApp('${esc(o.id)}')">Share WhatsApp</button><button class="btn outline" onclick="reorder('${esc(o.id)}')">Order again</button></div><div id="myOrderDetail_${esc(o.id)}" class="hidden" style="flex-basis:100%;background:#f7faf7;border:1px solid var(--line);border-radius:12px;padding:13px;margin-top:8px"></div></div>`).join(''):'<div class="empty">'+(currentDoctor?'No orders yet.':'Please login to view your orders.')+'</div>'}
-function toggleMyOrderDetails(orderId){const box=document.getElementById('myOrderDetail_'+orderId);if(!box)return;if(!box.classList.contains('hidden')){box.classList.add('hidden');return;}const o=orders.find(x=>x.id===orderId&&currentDoctor&&x.username===currentDoctor.username);if(!o)return;const s=o.shipping||{};box.innerHTML=`<h3>Order details</h3><p class="pack">Order ID: ${esc(o.id)}<br>Order date: ${esc(o.date||'—')}<br>Order status: ${esc(o.status||'New order')}</p><div class="detail-section"><h4>Doctor details</h4><p>Name: ${esc(o.doctor||currentDoctor.name||'—')}<br>Username: ${esc(o.username||'—')}<br>Mobile: ${esc(o.doctorMobile||currentDoctor.mobile||'—')}<br>Clinic: ${esc(o.clinic||'—')}<br>Medical Registration No.: ${esc(o.medicalRegistrationNo||'—')}<br>GSTIN: ${esc(o.gstNumber||'—')}<br>Clinic address: ${esc(o.clinicAddress||'—')}</p></div><div class="detail-section"><h4>Shipping details</h4><p>Recipient: ${esc(s.name||'—')}<br>Mobile: ${esc(s.mobile||'—')}<br>Address: ${esc(s.address||'—')}<br>City: ${esc(s.city||'—')}<br>PIN: ${esc(s.pin||'—')}<br>State: ${esc(s.state||'—')}</p></div><div class="detail-section"><h4>Ordered products</h4><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th align="left">Product</th><th>Qty</th><th>Rate</th><th>Total</th></tr></thead><tbody>${(o.items||[]).map(i=>`<tr><td style="padding:7px 3px">${esc(i.name)}</td><td align="center">${Number(i.qty||0)}</td><td align="right">₹${Number(i.price||0).toFixed(2)}</td><td align="right">₹${(Number(i.qty||0)*Number(i.price||0)).toFixed(2)}</td></tr>`).join('')}</tbody></table></div><h3 style="text-align:right">Grand Total: ₹${Number(o.total||0).toFixed(2)}</h3></div>`;box.classList.remove('hidden')}
+function toggleMyOrderDetails(orderId){const box=document.getElementById('myOrderDetail_'+orderId);if(!box)return;if(!box.classList.contains('hidden')){box.classList.add('hidden');return;}const o=(window.anDoctorCloudOrders||[]).find(x=>x.id===orderId&&currentDoctor&&x.username===currentDoctor.username);if(!o)return;const s=o.shipping||{};box.innerHTML=`<h3>Order details</h3><p class="pack">Order ID: ${esc(o.id)}<br>Order date: ${esc(o.date||'—')}<br>Order status: ${esc(o.status||'New order')}</p><div class="detail-section"><h4>Doctor details</h4><p>Name: ${esc(o.doctor||currentDoctor.name||'—')}<br>Username: ${esc(o.username||'—')}<br>Mobile: ${esc(o.doctorMobile||currentDoctor.mobile||'—')}<br>Clinic: ${esc(o.clinic||'—')}<br>Medical Registration No.: ${esc(o.medicalRegistrationNo||'—')}<br>GSTIN: ${esc(o.gstNumber||'—')}<br>Clinic address: ${esc(o.clinicAddress||'—')}</p></div><div class="detail-section"><h4>Shipping details</h4><p>Recipient: ${esc(s.name||'—')}<br>Mobile: ${esc(s.mobile||'—')}<br>Address: ${esc(s.address||'—')}<br>City: ${esc(s.city||'—')}<br>PIN: ${esc(s.pin||'—')}<br>State: ${esc(s.state||'—')}</p></div><div class="detail-section"><h4>Ordered products</h4><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th align="left">Product</th><th>Qty</th><th>Rate</th><th>Total</th></tr></thead><tbody>${(o.items||[]).map(i=>`<tr><td style="padding:7px 3px">${esc(i.name)}</td><td align="center">${Number(i.qty||0)}</td><td align="right">₹${Number(i.price||0).toFixed(2)}</td><td align="right">₹${(Number(i.qty||0)*Number(i.price||0)).toFixed(2)}</td></tr>`).join('')}</tbody></table></div><h3 style="text-align:right">Grand Total: ₹${Number(o.total||0).toFixed(2)}</h3></div>`;box.classList.remove('hidden')}
 
-function getMyOrder(orderId){return orders.find(x=>x.id===orderId&&currentDoctor&&x.username===currentDoctor.username)}
+function getMyOrder(orderId){return (window.anDoctorCloudOrders||[]).find(x=>x.id===orderId&&currentDoctor&&x.username===currentDoctor.username)}
 function orderPrintableHtml(o){
  const s=o.shipping||{};
  const rows=(o.items||[]).map(i=>`<tr><td>${esc(i.name)}</td><td>${Number(i.qty||0)}</td><td>₹${Number(i.price||0).toFixed(2)}</td><td>₹${(Number(i.qty||0)*Number(i.price||0)).toFixed(2)}</td></tr>`).join('');
@@ -90,6 +90,9 @@ function orderPrintableHtml(o){
 /* V97: Supabase-backed order submission, doctor My Orders, Admin Orders and status sync. */
 (function () {
   'use strict';
+  // Keep cloud order lists separate from legacy browser-demo orders.
+  window.anDoctorCloudOrders = window.anDoctorCloudOrders || [];
+  window.anAdminCloudOrders = window.anAdminCloudOrders || [];
   const supa = () => window.anSupabase;
   const money = v => Number(v || 0);
   const escV97 = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -187,7 +190,7 @@ function orderPrintableHtml(o){
     host.innerHTML = '<div class="empty">Loading your orders from server…</div>';
     try {
       const cloud = await fetchOrders('doctor');
-      orders = cloud;
+      window.anDoctorCloudOrders = cloud;
       host.innerHTML = cloud.length ? cloud.map(o => `<div class="cartrow" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${escV97(o.id)}</b><div class="pack">${escV97(o.date)} · ${(o.items||[]).map(i=>escV97(i.name)+' × '+i.qty).join(', ')}</div><b>₹${money(o.total).toFixed(2)}</b></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="pill">${escV97(o.status)}</span><button class="btn outline" onclick="toggleMyOrderDetails('${escV97(o.id)}')">View details</button><button class="btn outline" onclick="downloadOrderPdf('${escV97(o.id)}')">Generate PDF</button><button class="btn outline" onclick="shareOrderWhatsApp('${escV97(o.id)}')">Share WhatsApp</button><button class="btn outline" onclick="reorder('${escV97(o.id)}')">Order again</button></div><div id="myOrderDetail_${escV97(o.id)}" class="hidden" style="flex-basis:100%;background:#f7faf7;border:1px solid var(--line);border-radius:12px;padding:13px;margin-top:8px"></div></div>`).join('') : '<div class="empty">No orders found in your account yet.</div>';
     } catch (e) {
       console.error('Doctor orders load failed:', e);
@@ -201,7 +204,7 @@ function orderPrintableHtml(o){
     if (!host) return;
     host.innerHTML = '<h3>Order management</h3><p class="pack">Loading orders from Supabase…</p>';
     fetchOrders('admin').then(cloud => {
-      orders = cloud;
+      window.anAdminCloudOrders = cloud;
       if (!window.adminOn || window.adminCurrentTab !== 'orders') return;
       host.innerHTML = '<h3>Order management</h3>' + (cloud.length ? cloud.map(o => `<div class="cartrow v61-order-row"><div style="flex:1;min-width:190px"><b>${escV97(o.id)} · ${escV97(o.doctor)}</b><details style="margin-top:7px"><summary style="cursor:pointer;color:var(--green);font-weight:700">View full order details</summary><div class="pack" style="line-height:1.7;margin:8px 0"><b>Doctor details</b><br>Name: ${escV97(o.doctor)}<br>Username: ${escV97(o.username)}<br>Mobile: ${escV97(o.doctorMobile)}<br>Clinic: ${escV97(o.clinic)}<br>Medical Registration No.: ${escV97(o.medicalRegistrationNo)}<br>GSTIN: ${escV97(o.gstNumber)}<br>Clinic address: ${escV97(o.clinicAddress)}</div><div class="pack" style="line-height:1.7;margin:8px 0"><b>Shipping details</b><br>Recipient: ${escV97(o.shipping?.name)}<br>Mobile: ${escV97(o.shipping?.mobile)}<br>Address: ${escV97(o.shipping?.address)}<br>City: ${escV97(o.shipping?.city)}<br>PIN: ${escV97(o.shipping?.pin)}<br>State: ${escV97(o.shipping?.state)}</div><div class="pack"><b>Order items</b><br>${(o.items||[]).map(i=>escV97(i.name)+' × '+i.qty+' @ ₹'+money(i.price).toFixed(2)+' = ₹'+(money(i.qty)*money(i.price)).toFixed(2)).join('<br>')}</div><b>Order Total: ₹${money(o.total).toFixed(2)}</b></details></div><div style="display:flex;flex-direction:column;gap:6px;min-width:135px"><select class="select" onchange="updateOrderStatus('${escV97(o.cloudId)}',this.value)">${['New order','Confirmed','Dispatched','Delivered','Rejected'].map(x=>`<option ${o.status===x?'selected':''}>${x}</option>`).join('')}</select><small class="pack">${escV97(o.date)}</small></div></div>`).join('') : '<div class="empty">No orders received from doctors yet.</div>');
     }).catch(e => { console.error('Admin orders load failed:', e); host.innerHTML = '<h3>Order management</h3><div class="empty">Could not load Supabase orders: ' + escV97(e.message || e) + '</div>'; });
@@ -209,13 +212,29 @@ function orderPrintableHtml(o){
   window.updateOrderStatus = async function (cloudId, status) {
     if (!window.adminOn || !supa()) { alert('Please sign in as Admin.'); return; }
     const allowed = ['New order','Confirmed','Dispatched','Delivered','Rejected'];
-    if (!allowed.includes(status)) return;
+    if (!allowed.includes(status)) { alert('Invalid order status.'); return; }
+    if (!cloudId) { alert('Order database ID is missing. Please refresh Admin Orders.'); return; }
     try {
-      const { error } = await supa().from('orders').update({ status, updated_at: new Date().toISOString() }).eq('id', cloudId);
+      // Request the updated row back: Supabase can return zero rows when RLS filters the update.
+      const { data, error } = await supa()
+        .from('orders')
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq('id', cloudId)
+        .select('id, status, updated_at');
       if (error) throw error;
-      alert('Order status updated: ' + status);
-      window.renderAdminTab();
-    } catch (e) { console.error('Order status update failed:', e); alert('Could not update order status: ' + (e.message || e)); }
+      if (!Array.isArray(data) || data.length !== 1) {
+        throw new Error('No order row was updated. Check the Admin Supabase session and orders UPDATE RLS policy.');
+      }
+      const updated = data[0];
+      if (updated.status !== status) throw new Error('Supabase returned a different status. Please reload and check the order.');
+      window.anAdminCloudOrders = (window.anAdminCloudOrders || []).map(o => o.cloudId === cloudId ? { ...o, status: updated.status } : o);
+      alert('Order status saved in Supabase: ' + status);
+      await window.renderAdminTab();
+    } catch (e) {
+      console.error('Order status update failed:', e);
+      alert('Order status was NOT confirmed as saved. ' + (e.message || e));
+      try { await window.renderAdminTab(); } catch (_) {}
+    }
   };
   document.addEventListener('DOMContentLoaded', () => {
     const oldShowPage = window.showPage;
@@ -228,7 +247,7 @@ function orderPrintableHtml(o){
 
 function downloadOrderPdf(orderId){const o=getMyOrder(orderId);if(!o){alert('Order not found.');return;}const w=window.open('','_blank');if(!w){alert('Please allow pop-ups for this portal, then tap Generate PDF again.');return;}w.document.open();w.document.write(orderPrintableHtml(o));w.document.close();}
 function shareOrderWhatsApp(orderId){const o=getMyOrder(orderId);if(!o){alert('Order not found.');return;}const s=o.shipping||{};const lines=[`ALPHA NATURAL - ORDER DETAILS`,`Order ID: ${o.id}`,`Date: ${o.date||'—'}`,`Status: ${o.status||'New order'}`,`Doctor: ${o.doctor||'—'}`,`Mobile: ${o.doctorMobile||'—'}`,`Shipping: ${s.name||'—'}, ${s.mobile||'—'}, ${s.address||'—'}, ${s.city||'—'} - ${s.pin||'—'}, ${s.state||'—'}`,``,`Products:`,...(o.items||[]).map(i=>`${i.name} | Qty ${i.qty} | Rate ₹${Number(i.price||0).toFixed(2)} | Total ₹${(Number(i.qty||0)*Number(i.price||0)).toFixed(2)}`),``,`Grand Total: ₹${Number(o.total||0).toFixed(2)}`];const url='https://wa.me/?text='+encodeURIComponent(lines.join('\n'));window.open(url,'_blank');}
-function reorder(orderId){if(!currentDoctor){alert('Please login first.');showPage('account');return}const o=orders.find(x=>x.id===orderId&&x.username===currentDoctor.username);if(!o)return;let added=0;(o.items||[]).forEach(it=>{if(products.some(p=>p.name===it.name&&!p.hidden&&!hiddenForDoctor(currentDoctor.username,it.name))){cart[it.name]=(cart[it.name]||0)+Number(it.qty||1);added++;}});updateCount();if(!added){alert('None of the products in this old order are currently available.');return}alert('Previous order items added to your cart. Please review prices and quantities before submitting.');showPage('cart')}
+function reorder(orderId){if(!currentDoctor){alert('Please login first.');showPage('account');return}const o=(window.anDoctorCloudOrders||[]).find(x=>x.id===orderId&&x.username===currentDoctor.username);if(!o)return;let added=0;(o.items||[]).forEach(it=>{if(products.some(p=>p.name===it.name&&!p.hidden&&!hiddenForDoctor(currentDoctor.username,it.name))){cart[it.name]=(cart[it.name]||0)+Number(it.qty||1);added++;}});updateCount();if(!added){alert('None of the products in this old order are currently available.');return}alert('Previous order items added to your cart. Please review prices and quantities before submitting.');showPage('cart')}
 function adminSignIn(){if((document.getElementById('adminUser')?.value||'')==='admin'&&(document.getElementById('adminPass')?.value||'')==='AlphaDemo@123'){adminOn=true;document.getElementById('adminLogin').classList.add('hidden');document.getElementById('adminWorkspace').classList.remove('hidden');renderAdminTab()}else alert('Incorrect demo admin credentials.')}
 function adminSignOut(){adminOn=false;document.getElementById('adminWorkspace').classList.add('hidden');document.getElementById('adminLogin').classList.remove('hidden');document.getElementById('adminPass').value=''}
 function adminTab(t,b){adminCurrentTab=t;document.querySelectorAll('#adminPage .tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');renderAdminTab()}
@@ -685,7 +704,7 @@ function submitStaffLogin(){
  };
  window.showDoctorNotifications=function(){
    if(!currentDoctor){alert('Please login first.');return;}
-   const mine=(window.orders||[]).filter(o=>o.username===currentDoctor.username).slice().reverse();
+   const mine=(window.anDoctorCloudOrders||[]).filter(o=>o.username===currentDoctor.username).slice().reverse();
    const host=document.getElementById('homeHighlights');
    if(host)host.insertAdjacentHTML('afterend','<div class="panel"><h3>Order Notifications</h3>'+(mine.length?mine.map(o=>'<p><b>'+o.id+'</b> · '+(o.status||'New order')+' · Payment: '+(o.paymentStatus||'Pending')+(o.trackingNumber?'<br>Tracking: '+o.trackingNumber:'')+'</p>').join(''):'<p>No order updates yet.</p>')+'</div>');
  };
@@ -1229,7 +1248,7 @@ function submitStaffLogin(){
   const originalUpdate=window.updateOrderStatus;
   if(typeof originalUpdate==='function'&&!originalUpdate.__v50Wrapped){
     const wrapped=function(id,status){
-      const o=orders.find(x=>x.id===id);if(!o)return;
+      const o=orders.find(x=>x.id===id);if(!o)return originalUpdate.apply(this,arguments);
       if(status==='Confirmed'&&!o.stockDeducted){
         // Allow confirmation even when stock is insufficient; negative balance records committed demand/backorder.
         (o.items||[]).forEach(item=>{const p=productByName(item.name);if(!p)return;const before=Number(p.stock||0),qty=Number(item.qty||0);p.stock=before-qty;addLog(p,'ORDER OUT',qty,before,p.stock,before<qty?'Order confirmed - stock shortage':'Order confirmed',o.id);});
