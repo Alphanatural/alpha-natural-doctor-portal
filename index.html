@@ -2355,7 +2355,7 @@ document.addEventListener('DOMContentLoaded',function(){
     const {data,error}=await c.from('products').select('id,stock');
     if(error)throw error;
     const byId=new Map((data||[]).map(x=>[String(x.id),Number(x.stock||0)]));
-    (Array.isArray(window.products)?window.products:[]).forEach(p=>{if(p.id&&byId.has(String(p.id)))p.stock=byId.get(String(p.id));});
+    (Array.isArray(products)?products:[]).forEach(p=>{if(p.id&&byId.has(String(p.id)))p.stock=byId.get(String(p.id));});
     return c;
   }
   async function pullCloudHistory(c){
@@ -2365,7 +2365,7 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   // Replace the later V46 local-only override: Stock Management now writes via the atomic RPC.
   window.saveV44Stock=async function(i){
-    const p=window.products?.[i],input=document.getElementById('v44stock'+i);
+    const p=(Array.isArray(products)?products:[])[i],input=document.getElementById('v44stock'+i);
     if(!p||!input)return;
     const next=Number(input.value);
     if(!Number.isFinite(next)||next<0){alert('ശരിയായ non-negative stock quantity നൽകുക.');return;}
