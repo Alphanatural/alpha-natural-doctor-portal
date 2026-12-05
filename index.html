@@ -2740,3 +2740,46 @@ document.addEventListener('DOMContentLoaded',function(){
   }
 })();
 </script>
+
+<script>
+/* V98.2: Cloud-backed Stock Activities save handler. */
+(function(){
+  window.v50ApplyMovement = async function(){
+    const btn=document.getElementById('v50SaveMovementBtn');
+    const productName=document.getElementById('v50StockProduct')?.value||'';
+    const type=document.getElementById('v50StockType')?.value||'';
+    const qty=Number(document.getElementById('v50StockQty')?.value);
+    const reason=document.getElementById('v50StockReason')?.value?.trim()||'';
+    const ref=document.getElementById('v50StockRef')?.value?.trim()||'';
+    const p=(Array.isArray(window.products)?window.products:[]).find(x=>x.name===productName);
+    if(!p){alert('Select a product.');return;}
+    if(!p.id){alert('Product Supabase ID ലഭ്യമല്ല. Catalogue sync പരിശോധിക്കുക.');return;}
+    if(!Number.isFinite(qty)||!Number.isInteger(qty)||qty<1){alert('Enter a whole-number quantity greater than zero.');return;}
+    if(!['IN','OUT','ADJUST'].includes(type)){alert('Select a valid stock activity.');return;}
+    if(btn){btn.disabled=true;btn.textContent='Saving...';}
+    try{
+      const c=window.anSupabase;
+      if(!c)throw new Error('Supabase connection ലഭ്യമല്ല.');
+      const {data:{session},error:sessionError}=await c.auth.getSession();
+      if(sessionError)throw sessionError;
+      if(!session)throw new Error('Admin Supabase session ഇല്ല. വീണ്ടും Admin login ചെയ്യുക.');
+      const {data:profile,error:profileError}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();
+      if(profileError)throw profileError;
+      if(profile?.role!=='admin'||profile?.approval_status!=='approved')throw new Error('Approved Admin access ആവശ്യമാണ്.');
+      const {data,error}=await c.rpc('apply_stock_movement',{
+        p_product_id:String(p.id),p_movement_type:type,p_quantity:qty,
+        p_reason:reason||null,p_reference:ref||null
+      });
+      if(error)throw error;
+      if(data?.success!==true)throw new Error('Supabase stock update സ്ഥിരീകരിച്ചില്ല.');
+      p.stock=Number(data.after_stock);
+      const qtyInput=document.getElementById('v50StockQty');if(qtyInput)qtyInput.value='';
+      const reasonInput=document.getElementById('v50StockReason');if(reasonInput)reasonInput.value='';
+      const refInput=document.getElementById('v50StockRef');if(refInput)refInput.value='';
+      alert('Stock activity saved successfully. '+p.name+': '+data.before_stock+' → '+data.after_stock);
+      if(typeof window.v50RenderStock==='function')window.v50RenderStock();
+    }catch(e){alert('Stock activity save failed: '+String(e?.message||e));}
+    finally{if(btn){btn.disabled=false;btn.textContent='Save stock activity';}}
+  };
+})();
+</script>
