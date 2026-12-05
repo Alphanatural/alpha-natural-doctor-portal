@@ -138,6 +138,10 @@ function orderPrintableHtml(o){
     const children = await itemRows(c, rows.map(x => x.id));
     return rows.map(x => normalize(x, children));
   }
+  // V98.9: expose the existing authenticated Supabase order fetcher for Sales Reports.
+  window.anFetchSupabaseOrders = async function () {
+    return await fetchOrders('admin');
+  };
   window.checkout = async function () {
     const c = supa('doctor');
     if (!window.currentDoctor?.id) { alert('Please log in with your approved doctor account before placing an order.'); showPage('account'); return; }
@@ -2851,6 +2855,55 @@ document.addEventListener('DOMContentLoaded',function(){
       if(typeof window.v50RenderStock==='function')window.v50RenderStock();
     }catch(e){alert('Stock activity save failed: '+String(e?.message||e));}
     finally{if(btn){btn.disabled=false;btn.textContent='Save stock activity';}}
+  };
+})();
+</script>
+
+
+<script>
+/* V98.9: Sales Reports must use live Supabase orders, never browser-local demo orders. */
+(function () {
+  'use strict';
+  const previousSalesReportRenderer = window.v52RenderSalesReports;
+  let loadSequence = 0;
+
+  window.v52RenderSalesReports = async function (el) {
+    if (!el) return;
+    const sequence = ++loadSequence;
+    el.innerHTML = '<h3>Sales Reports</h3><div class="panel"><p class="pack">Loading live Sales Reports from Supabase…</p></div>';
+
+    try {
+      if (typeof window.anFetchSupabaseOrders !== 'function') {
+        throw new Error('Supabase Sales Reports connection is unavailable. Please refresh the portal and sign in as Admin again.');
+      }
+      const cloudOrders = await window.anFetchSupabaseOrders();
+      if (sequence !== loadSequence || !el.isConnected) return;
+
+      // The existing report filters, totals, tables and CSV exporter read this
+      // shared in-memory variable. Replace it only after a successful cloud fetch.
+      orders = Array.isArray(cloudOrders) ? cloudOrders : [];
+      window.anSalesReportSource = 'Supabase';
+      if (typeof previousSalesReportRenderer !== 'function') {
+        throw new Error('Sales Reports renderer is unavailable.');
+      }
+      previousSalesReportRenderer.call(this, el);
+
+      const heading = el.querySelector('h3');
+      if (heading) {
+        const source = document.createElement('p');
+        source.className = 'pack';
+        source.style.margin = '4px 0 10px';
+        source.textContent = 'Live data source: Supabase · ' + orders.length + ' orders loaded';
+        heading.insertAdjacentElement('afterend', source);
+      }
+    } catch (error) {
+      if (sequence !== loadSequence || !el.isConnected) return;
+      console.error('Supabase Sales Reports load failed:', error);
+      window.anSalesReportSource = 'error';
+      el.innerHTML = '<h3>Sales Reports</h3><div class="panel"><p style="color:#b45309;font-weight:700">Could not load Sales Reports from Supabase.</p><p class="pack">' +
+        String(error && error.message ? error.message : error).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) +
+        '</p><button class="btn" type="button" onclick="renderAdminTab()">Retry</button></div>';
+    }
   };
 })();
 </script>
