@@ -7,6 +7,8 @@ const v6Defaults={"Digestive Enzymes":{"description":"Nutraceutical product. Pac
 products.forEach(p=>{const d=v6Defaults[p.name]||{};['description','features','indications','composition'].forEach(k=>{if(!p[k])p[k]=d[k]||''})});
 // Restore administrator-edited catalogue fields from this browser's local storage.
 try{const savedEdits=JSON.parse(localStorage.getItem('an_productEdits')||'null');if(Array.isArray(savedEdits))savedEdits.forEach((x,i)=>{if(products[i])Object.assign(products[i],x);else products.push(x)})}catch(e){}
+// V97.6 one-time demo-stock reset requested by the administrator. This clears quantities only; it preserves the product catalogue and does not touch Supabase.
+try{if(localStorage.getItem('an_demo_stock_zeroed_v976')!=='true'){products.forEach(p=>{p.stock=0});localStorage.setItem('an_productEdits',JSON.stringify(products));localStorage.setItem('an_products',JSON.stringify(products));localStorage.setItem('an_demo_stock_zeroed_v976','true')}}catch(e){console.warn('Demo stock reset could not be persisted in this browser:',e)}
 let cart={},page='shop',currentDoctor=null,adminOn=false,adminCurrentTab='pending';
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('an_'+k))??d}catch(e){return d}},write=(k,v)=>localStorage.setItem('an_'+k,JSON.stringify(v));
 let doctors=read('doctors',[]),orders=read('orders',[]),priceLists=read('prices',{}),doctorHidden=read('doctorHidden',{});
