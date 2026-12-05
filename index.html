@@ -1252,7 +1252,7 @@ function submitStaffLogin(){
         <div class="field"><label>Reason / Supplier / Note</label><input id="v50StockReason" placeholder="e.g. Purchase receipt, damaged, expiry, correction"></div>
         <div class="field"><label>Reference / Bill number (optional)</label><input id="v50StockRef" placeholder="Invoice or reference number"></div>
         <p class="pack" id="v50CurrentBalance">Choose a product to see current balance.</p>
-        <button class="btn" onclick="v50ApplyMovement()">Save stock activity</button>
+        <button type="button" class="btn" id="v50SaveMovementBtn" onclick="v50ApplyMovement()">Save stock activity</button>
       </div>
       <style>.v50-stock-search-list{position:absolute;z-index:40;top:100%;left:0;right:0;max-height:240px;overflow:auto;background:#fff;color:#222;border:1px solid #bbb;border-radius:8px;box-shadow:0 5px 14px #0002}.v50-stock-search-list button{display:block;width:100%;padding:10px 12px;text-align:left;background:#fff;color:#222;border:0;border-bottom:1px solid #eee}</style>
       <h4>Current stock</h4>
@@ -2426,25 +2426,32 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   // Manual IN / OUT / ADJUST movements are committed atomically in Supabase.
   window.v50ApplyMovement=async function(){
+    const btn=document.getElementById('v50SaveMovementBtn');
+    if(btn&&btn.disabled)return;
     const name=document.getElementById('v50StockProduct')?.value||'';
-    const p=window.products?.find(x=>x.name===name && (!window.v50ActivityCompanyQuery||String(x.company||'Alpha Natural').toLowerCase()===String(window.v50ActivityCompanyQuery).toLowerCase()));
+    const company=String(window.v50ActivityCompanyQuery||'').trim().toLowerCase();
+    const p=(window.products||[]).find(x=>String(x.name||'')===name && (!company||String(x.company||'Alpha Natural').trim().toLowerCase()===company));
     const type=document.getElementById('v50StockType')?.value;
     const qty=Number(document.getElementById('v50StockQty')?.value);
     const reason=document.getElementById('v50StockReason')?.value.trim()||'';
     const ref=document.getElementById('v50StockRef')?.value.trim()||'';
-    if(!p)return alert('Select a product.');
-    if(!p.id)return alert('Product database ID ലഭ്യമല്ല. Supabase Catalogue Sync പരിശോധിക്കുക.');
-    if(!Number.isFinite(qty)||qty<0||(type!=='ADJUST'&&qty===0))return alert('Enter a valid quantity.');
+    if(!p){alert('Select a product. Company and product selection should match.');return;}
+    if(!p.id){alert('Product database ID ലഭ്യമല്ല. Supabase Catalogue Sync പരിശോധിക്കുക.');return;}
+    if(!['IN','OUT','ADJUST'].includes(type)){alert('Select a valid stock activity.');return;}
+    if(!Number.isFinite(qty)||qty<0||(type!=='ADJUST'&&qty===0)){alert('Enter a valid quantity.');return;}
+    if(btn){btn.disabled=true;btn.textContent='Saving…';}
     try{
       const c=getClient();if(!c)throw new Error('Supabase connection ലഭ്യമല്ല.');
       await requireApprovedAdmin(c);
       const {data,error}=await c.rpc('apply_stock_movement',{p_product_id:String(p.id),p_movement_type:type,p_quantity:qty,p_reason:reason,p_reference:ref});
       if(error)throw error;
-      p.stock=Number(data?.after_stock??p.stock);
+      if(!data||data.success!==true)throw new Error('Supabase did not confirm the stock movement.');
+      p.stock=Number(data.after_stock??p.stock);
       const history=await pullCloudHistory(c);window.anCloudStockHistory=history;
       alert('Stock activity Supabase-ൽ save ചെയ്തു. New balance: '+p.stock);
       if(typeof oldV50RenderStock==='function')oldV50RenderStock();
     }catch(e){alert('Stock activity failed: '+String(e.message||e));}
+    finally{if(btn){btn.disabled=false;btn.textContent='Save stock activity';}}
   };
   // History export now uses cloud history rather than the browser's local log.
   const oldExportHistory=window.v50ExportStockHistory;
