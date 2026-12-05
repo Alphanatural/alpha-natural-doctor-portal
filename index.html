@@ -2205,7 +2205,8 @@ document.addEventListener('DOMContentLoaded',function(){
 
 <script>
 /* V90: Supabase catalogue load timeout and staged diagnostics. Based on V89.
-/* V89: Explicit Supabase Companies + Products catalogue sync.
+/* V98.7: Stable product IDs; preserve Supabase stock during catalogue sync.
+   V89: Explicit Supabase Companies + Products catalogue sync.
    Uses the existing Supabase Auth session and RLS; never embeds a service-role key. */
 (function(){
   'use strict';
@@ -2302,14 +2303,27 @@ document.addEventListener('DOMContentLoaded',function(){
       const companyRows=names.map((name,index)=>({id:coIdByName.get(name.toLowerCase())||'co_'+slug(name),name,is_active:true,sort_order:index,data:{}}));
       const {error:upc}=await c.from('companies').upsert(companyRows,{onConflict:'id'});if(upc)throw upc;
       const companyIdByName=new Map(companyRows.map(x=>[x.name,x.id]));
-      const {data:oldPr,error:ope}=await c.from('products').select('id,name,company_id');if(ope)throw ope;
-      const oldId=new Map((oldPr||[]).map(x=>[String(x.company_id||'')+'|'+String(x.name||'').toLowerCase(),x.id]));
+      const {data:oldPr,error:ope}=await c.from('products').select('id,name,company_id,stock');if(ope)throw ope;
+      const normName=v=>String(v||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+      const oldByCompanyName=new Map((oldPr||[]).map(x=>[String(x.company_id||'')+'|'+normName(x.name),x]));
+      const oldById=new Map((oldPr||[]).map(x=>[String(x.id),x]));
       const productRows=localProducts.map(p=>{
         const company=String(p.company||'Alpha Natural').trim();
         const company_id=companyIdByName.get(company)||('co_'+slug(company));
-        const id=oldId.get(company_id+'|'+String(p.name||'').toLowerCase())||'pr_'+slug(company+'-'+p.name);
+        const name=String(p.name||'Unnamed product').trim();
+        // Stable ID priority: an existing ID only when it belongs to this same
+        // company/product; otherwise reuse the exact company + normalized name row.
+        const idRow=p.id?oldById.get(String(p.id)):null;
+        const nameRow=oldByCompanyName.get(String(company_id)+'|'+normName(name));
+        const existing=(idRow && String(idRow.company_id||'')===String(company_id) && normName(idRow.name)===normName(name))?idRow:nameRow;
+        const id=existing?.id || ('pr_'+slug(company+'-'+name));
+        // Stock is owned by Supabase. Never overwrite an existing cloud balance
+        // with a stale/local zero during catalogue sync.
+        const stock=existing?Number(existing.stock||0):Number(p.stock||0);
+        p.id=String(id);
+        p.stock=stock;
         const data={...p};delete data.id;delete data.stock;
-        return {id,company_id,name:String(p.name||'Unnamed product'),sku:p.sku||null,is_active:!p.hidden,stock:Number(p.stock||0),data};
+        return {id,company_id,name,sku:p.sku||null,is_active:!p.hidden,stock,data};
       });
       setStatus('Companies, Products upload ചെയ്യുന്നു…');
       const {error:upp}=await c.from('products').upsert(productRows,{onConflict:'id'});if(upp)throw upp;
@@ -2771,7 +2785,7 @@ document.addEventListener('DOMContentLoaded',function(){
 </script>
 
 <script>
-/* V98.2: Cloud-backed Stock Activities save handler. */
+/* V98.7: Always resolve stock movement to the live Supabase product row. */
 (function(){
   window.v50ApplyMovement = async function(){
     const btn=document.getElementById('v50SaveMovementBtn');
@@ -2799,26 +2813,29 @@ document.addEventListener('DOMContentLoaded',function(){
       const {data:profile,error:profileError}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();
       if(profileError)throw profileError;
       if(profile?.role!=='admin'||profile?.approval_status!=='approved')throw new Error('Approved Admin access ആവശ്യമാണ്.');
-      // Resolve the canonical Supabase product row safely. Prefer exact name;
-      // if absent, accept one unique name with the selected catalogue name as
-      // a whole-word prefix (e.g. FloraSolve -> FloraSolve Capsules).
-      let productId=p.id?String(p.id):'';
-      if(!productId){
-        const selectedName=String(p.name||'').trim();
-        const {data:rows,error:lookupError}=await c.from('products').select('id,name,stock').ilike('name',selectedName+'%').limit(20);
-        if(lookupError)throw lookupError;
-        const norm=v=>String(v||'').trim().toLocaleLowerCase();
-        const exact=(rows||[]).filter(x=>norm(x.name)===norm(selectedName));
-        let matches=exact;
-        if(matches.length===0){
-          matches=(rows||[]).filter(x=>norm(x.name).startsWith(norm(selectedName)+' '));
-        }
-        if(matches.length===0)throw new Error('Supabase products table-ൽ ഈ product അല്ലെങ്കിൽ അതിന്റെ pack-name variant കണ്ടെത്തിയില്ല: '+selectedName);
-        if(matches.length>1)throw new Error('ഒന്നിലധികം Supabase products match ചെയ്യുന്നു. സുരക്ഷയ്ക്കായി Stock save നിർത്തി: '+matches.map(x=>x.name).join(', '));
-        productId=String(matches[0].id);
-        p.id=productId;
-        p.stock=Number(matches[0].stock||0);
+      // Always resolve against the live cloud catalogue before a movement.
+      // A stale local ID must not point a movement at a different product.
+      const selectedName=String(p.name||'').trim();
+      const norm=v=>String(v||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+      const {data:rows,error:lookupError}=await c.from('products').select('id,name,company_id,stock').limit(2000);
+      if(lookupError)throw lookupError;
+      const {data:companyRows,error:companyError}=await c.from('companies').select('id,name');
+      if(companyError)throw companyError;
+      const companyById=new Map((companyRows||[]).map(x=>[String(x.id),String(x.name||'')]));
+      const selectedCompany=norm(p.company||'Alpha Natural');
+      const sameCompany=(rows||[]).filter(x=>norm(companyById.get(String(x.company_id))||'Alpha Natural')===selectedCompany);
+      let matches=sameCompany.filter(x=>norm(x.name)===norm(selectedName));
+      if(matches.length===0)matches=sameCompany.filter(x=>norm(x.name).startsWith(norm(selectedName)+' '));
+      if(matches.length===0 && p.id){
+        const idRow=(rows||[]).find(x=>String(x.id)===String(p.id));
+        if(idRow && norm(idRow.name)===norm(selectedName))matches=[idRow];
       }
+      if(matches.length===0)throw new Error('Supabase Products-ൽ '+selectedName+' ('+(p.company||'Alpha Natural')+') കണ്ടെത്തിയില്ല. Catalogue Sync-ൽ Load from Supabase പരിശോധിക്കുക.');
+      if(matches.length>1)throw new Error('ഒന്നിലധികം Supabase products match ചെയ്യുന്നു. സുരക്ഷയ്ക്കായി Stock save നിർത്തി: '+matches.map(x=>x.name+' ['+x.id+']').join(', '));
+      const canonical=matches[0];
+      const productId=String(canonical.id);
+      p.id=productId;
+      p.stock=Number(canonical.stock||0);
       const {data,error}=await c.rpc('apply_stock_movement',{
         p_product_id:productId,p_movement_type:type,p_quantity:qty,
         p_reason:reason||null,p_reference:ref||null
