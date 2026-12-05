@@ -2205,6 +2205,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
 <script>
 /* V90: Supabase catalogue load timeout and staged diagnostics. Based on V89.
+/* V98.8: Fix order status stock refresh to use the top-level products catalogue. Based on V98.7.
 /* V98.7: Stable product IDs; preserve Supabase stock during catalogue sync.
    V89: Explicit Supabase Companies + Products catalogue sync.
    Uses the existing Supabase Auth session and RLS; never embeds a service-role key. */
@@ -2537,7 +2538,7 @@ document.addEventListener('DOMContentLoaded',function(){
       if(!data||data.success!==true)throw new Error('Supabase did not confirm the order update.');
       const {data:stockRows,error:stockError}=await c.from('products').select('id,stock');
       if(stockError)console.warn('Stock refresh after order status update:',stockError.message);
-      else{const balances=new Map((stockRows||[]).map(x=>[String(x.id),Number(x.stock||0)]));(window.products||[]).forEach(p=>{if(p.id&&balances.has(String(p.id)))p.stock=balances.get(String(p.id));});}
+      else{const balances=new Map((stockRows||[]).map(x=>[String(x.id),Number(x.stock||0)]));const catalogue=(typeof products!=='undefined'&&Array.isArray(products))?products:[];catalogue.forEach(p=>{if(p.id&&balances.has(String(p.id)))p.stock=balances.get(String(p.id));});}
       alert('Order status saved: '+status+'\nStock products processed: '+Number(data.stock_products_processed||0));
       if(typeof window.renderAdminTab==='function')await window.renderAdminTab();
     }catch(e){alert('Order status / stock update failed: '+String(e.message||e));if(select&&current)select.value=current.status;}
