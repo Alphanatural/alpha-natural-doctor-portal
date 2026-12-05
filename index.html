@@ -2364,11 +2364,21 @@ document.addEventListener('DOMContentLoaded',function(){
       arr.push(x);byName.set(key,arr);
     });
     (Array.isArray(products)?products:[]).forEach(p=>{
-      let match=p.id?byId.get(String(p.id)):null;
-      if(!match){
-        const candidates=byName.get(String(p.name||'').trim().toLocaleLowerCase())||[];
-        // Never guess when two Supabase products share the same name.
-        if(candidates.length===1)match=candidates[0];
+      const nameKey=String(p.name||'').trim().toLocaleLowerCase();
+      const candidates=byName.get(nameKey)||[];
+      const companyKey=String(p.company||'Alpha Natural').trim().toLocaleLowerCase();
+      // Prefer the exact product name (and company when names are duplicated).
+      // A stale local ID must never override a valid exact-name cloud match.
+      let match=null;
+      if(candidates.length===1)match=candidates[0];
+      else if(candidates.length>1){
+        const sameCompany=candidates.filter(x=>String(x.company||'Alpha Natural').trim().toLocaleLowerCase()===companyKey);
+        if(sameCompany.length===1)match=sameCompany[0];
+      }
+      // Use ID only when it points to the same named product, or no local name exists.
+      if(!match&&p.id){
+        const idMatch=byId.get(String(p.id));
+        if(idMatch&&(!nameKey||String(idMatch.name||'').trim().toLocaleLowerCase()===nameKey))match=idMatch;
       }
       if(match){
         p.id=String(match.id);
