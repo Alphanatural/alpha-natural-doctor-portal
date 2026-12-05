@@ -1457,7 +1457,10 @@ function submitStaffLogin(){
      return (!product||productName52(i)===product)&&(!company||itemCompany===company);
    })})).filter(o=>{
      const date=orderDate52(o),who=o.username||doctorName52(o);
-     return (!from||date==='Unknown date'||date>=from)&&(!to||date==='Unknown date'||date<=to)&&(!doctor||who===doctor)&&o.items.length>0;
+     const status=String(o.status||o.orderStatus||'').trim().toLowerCase();
+     // Only committed orders count as sales. Pending and rejected requests are excluded.
+     const isSalesOrder=['confirmed','dispatched','delivered'].includes(status);
+     return isSalesOrder&&(!from||date==='Unknown date'||date>=from)&&(!to||date==='Unknown date'||date<=to)&&(!doctor||who===doctor)&&o.items.length>0;
    });
  }
  window.v52ApplySalesFilters=function(){
@@ -2907,3 +2910,5 @@ document.addEventListener('DOMContentLoaded',function(){
   };
 })();
 </script>
+
+<!-- V98.10: Sales Reports include only Confirmed, Dispatched and Delivered orders. -->
