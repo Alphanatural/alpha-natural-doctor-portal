@@ -2751,9 +2751,13 @@ document.addEventListener('DOMContentLoaded',function(){
     const qty=Number(document.getElementById('v50StockQty')?.value);
     const reason=document.getElementById('v50StockReason')?.value?.trim()||'';
     const ref=document.getElementById('v50StockRef')?.value?.trim()||'';
-    const p=(Array.isArray(window.products)?window.products:[]).find(x=>x.name===productName);
-    if(!p){alert('Select a product.');return;}
-    if(!p.id){alert('Product Supabase ID ലഭ്യമല്ല. Catalogue sync പരിശോധിക്കുക.');return;}
+    // The catalogue is declared as a top-level const, not window.products.
+    const catalogue=(typeof products!=='undefined' && Array.isArray(products))?products:[];
+    const companyName=String(window.v50ActivityCompanyQuery||'').trim().toLowerCase();
+    const p=catalogue.find(x=>String(x.name||'').trim()===String(productName).trim() &&
+      (!companyName || String(x.company||'Alpha Natural').trim().toLowerCase()===companyName));
+    if(!productName){alert('Select a product from the product list.');return;}
+    if(!p){alert('Selected product was not found in the loaded catalogue. Refresh Supabase Catalogue Sync and try again.');return;}
     if(!Number.isFinite(qty)||!Number.isInteger(qty)||qty<1){alert('Enter a whole-number quantity greater than zero.');return;}
     if(!['IN','OUT','ADJUST'].includes(type)){alert('Select a valid stock activity.');return;}
     if(btn){btn.disabled=true;btn.textContent='Saving...';}
@@ -2766,8 +2770,21 @@ document.addEventListener('DOMContentLoaded',function(){
       const {data:profile,error:profileError}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();
       if(profileError)throw profileError;
       if(profile?.role!=='admin'||profile?.approval_status!=='approved')throw new Error('Approved Admin access ആവശ്യമാണ്.');
+      // Resolve the authoritative Supabase product ID by exact product name if
+      // the local catalogue object does not carry its database ID.
+      let productId=p.id?String(p.id):'';
+      if(!productId){
+        let q=c.from('products').select('id,name,stock').eq('name',String(p.name).trim()).limit(2);
+        const {data:matches,error:lookupError}=await q;
+        if(lookupError)throw lookupError;
+        if(!matches||matches.length===0)throw new Error('Supabase products table-ൽ ഈ product കണ്ടെത്തിയില്ല: '+p.name);
+        if(matches.length>1)throw new Error('ഒരേ പേരിൽ ഒന്നിലധികം products ഉണ്ട്. Product ID mapping ആവശ്യമാണ്: '+p.name);
+        productId=String(matches[0].id);
+        p.id=productId;
+        p.stock=Number(matches[0].stock||0);
+      }
       const {data,error}=await c.rpc('apply_stock_movement',{
-        p_product_id:String(p.id),p_movement_type:type,p_quantity:qty,
+        p_product_id:productId,p_movement_type:type,p_quantity:qty,
         p_reason:reason||null,p_reference:ref||null
       });
       if(error)throw error;
