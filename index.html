@@ -1533,7 +1533,7 @@ function submitStaffLogin(){
 </script>
 
 <script>
-/* V56: live suggestions + enforced Doctor -> Company -> Product sequence */
+/* V56 + V98.11: live Doctor -> Company -> Product selector; approved doctors load from Supabase */
 (function(){
   const COMPANY_VIS_KEY='an_doctor_company_visibility_v1';
   const GLOBAL_HIDE_KEY='an_hidden_companies_v1';
@@ -1558,10 +1558,9 @@ function submitStaffLogin(){
     if(adminCurrentTab==='companies')renderAccessScreen();
   };
 
-  function renderAccessScreen(){
+  async function renderAccessScreen(){
     const host=document.getElementById('adminContent');
     if(!host)return;
-    const approved=(doctors||[]).filter(d=>d.status==='Approved');
     selectedDoctor='';
     selectedCompanies=new Set();
     host.innerHTML=`
@@ -1570,9 +1569,9 @@ function submitStaffLogin(){
       <div class="panel">
         <div class="field">
           <label>1. Doctor</label>
-          <input id="v56DoctorSearch" class="search" placeholder="Type doctor name or username..." autocomplete="off">
+          <input id="v56DoctorSearch" class="search" placeholder="Type doctor name or username..." autocomplete="off" disabled>
           <div id="v56DoctorResults" class="v56-results"></div>
-          <div id="v56DoctorChosen" class="pack">No doctor selected</div>
+          <div id="v56DoctorChosen" class="pack">Loading approved doctors from Supabase…</div>
         </div>
         <div id="v56CompanyArea"><p class="pack">2. Company selection will appear after selecting a doctor.</p></div>
         <div id="v56ProductArea"><p class="pack">3. Product list will appear after selecting a company.</p></div>
@@ -1587,17 +1586,52 @@ function submitStaffLogin(){
       </style>`;
     const input=document.getElementById('v56DoctorSearch');
     const results=document.getElementById('v56DoctorResults');
+    const chosen=document.getElementById('v56DoctorChosen');
+    let approved=[];
+    try{
+      const cloud=window.anSupabase;
+      if(!cloud)throw new Error('Supabase connection is not ready. Refresh the portal and sign in as Admin again.');
+      const {data:authData,error:authError}=await cloud.auth.getUser();
+      if(authError)throw new Error('Could not verify Admin session: '+authError.message);
+      if(!authData?.user)throw new Error('Admin Supabase session not found. Please sign in again.');
+      const {data:adminProfile,error:adminError}=await cloud.from('user_profiles')
+        .select('id,role,approval_status').eq('id',authData.user.id).maybeSingle();
+      if(adminError)throw new Error('Admin profile check failed: '+adminError.message);
+      if(!adminProfile||adminProfile.role!=='admin'||adminProfile.approval_status!=='approved')
+        throw new Error('Approved Admin access is required to load doctors.');
+      const {data:rows,error}=await cloud.from('user_profiles')
+        .select('id,display_name,phone,legacy_username,approval_status,profile_data,created_at')
+        .eq('role','doctor').eq('approval_status','approved').order('created_at',{ascending:false});
+      if(error)throw new Error('Could not load doctors from Supabase: '+error.message);
+      approved=(rows||[]).map(row=>{
+        const d=row.profile_data&&typeof row.profile_data==='object'?row.profile_data:{};
+        return {
+          id:row.id,
+          name:d.name||row.display_name||'Unnamed doctor',
+          username:d.username||row.legacy_username||d.email||row.id,
+          mobile:d.mobile||row.phone||'',
+          status:'Approved'
+        };
+      });
+      if(!host.isConnected||adminCurrentTab!=='companies')return;
+      input.disabled=false;
+      chosen.textContent=approved.length?approved.length+' approved doctor(s) loaded from Supabase.':'No approved doctors found in Supabase.';
+    }catch(error){
+      console.error('Doctor Product Access cloud doctor load failed:',error);
+      if(chosen)chosen.innerHTML='<span style="color:#b45309">Doctor list could not be loaded: '+esc56(error.message||error)+'</span>';
+      return;
+    }
     function drawDoctorList(){
       const q=input.value.trim().toLowerCase();
       results.innerHTML='';
       const matches=approved.filter(d=>`${d.name||''} ${d.username||''} ${d.mobile||''}`.toLowerCase().includes(q)).slice(0,50);
-      results.innerHTML=matches.length?matches.map((d,i)=>`<button type="button" class="v56-result" data-index="${i}"><b>${esc56(d.name||'Unnamed doctor')}</b><small style="display:block;color:var(--muted)">${esc56(d.username||'')}</small></button>`).join(''):'<div class="pack" style="padding:10px">No matching doctor found.</div>';
+      results.innerHTML=matches.length?matches.map((d,i)=>`<button type="button" class="v56-result" data-index="${i}"><b>${esc56(d.name||'Unnamed doctor')}</b><small style="display:block;color:var(--muted)">${esc56(d.username||'')}</small></button>`).join(''):'<div class="pack" style="padding:10px">No matching approved doctor found in Supabase.</div>';
       results.querySelectorAll('button[data-index]').forEach(b=>b.addEventListener('click',()=>{
         const d=matches[Number(b.dataset.index)];
         selectedDoctor=d.username;
         input.value=d.name||d.username;
         results.innerHTML='';
-        document.getElementById('v56DoctorChosen').innerHTML=`Selected Doctor: <b>${esc56(d.name||'')}</b> (${esc56(d.username||'')})`;
+        chosen.innerHTML=`Selected Doctor: <b>${esc56(d.name||'')}</b> (${esc56(d.username||'')})`;
         renderCompanyArea();
       }));
     }
