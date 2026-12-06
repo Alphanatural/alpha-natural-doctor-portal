@@ -1551,11 +1551,20 @@ function submitStaffLogin(){
   const companyTab=document.getElementById('v46CompanyTab');
   const adminTabs=document.querySelector('#adminPage .tabs');
   if(companyTab&&adminTabs)adminTabs.insertBefore(companyTab,adminTabs.firstChild);
+   if(adminTabs&&!document.getElementById('v9816DoctorProductAccessTab')){
+     const accessTab=document.createElement('button');
+     accessTab.id='v9816DoctorProductAccessTab';
+     accessTab.className='tab';
+     accessTab.textContent='Doctor Product Access';
+     accessTab.onclick=()=>adminTab('doctorProductAccess',accessTab);
+     if(companyTab&&companyTab.parentNode===adminTabs)companyTab.after(accessTab);
+     else adminTabs.appendChild(accessTab);
+   }
 
   const priorRenderAdmin=renderAdminTab;
   renderAdminTab=function(){
     priorRenderAdmin();
-    if(adminCurrentTab==='companies')renderAccessScreen();
+    if(adminCurrentTab==='doctorProductAccess')renderAccessScreen();
   };
 
   async function renderAccessScreen(){
@@ -1613,7 +1622,7 @@ function submitStaffLogin(){
           status:'Approved'
         };
       });
-      if(!host.isConnected||adminCurrentTab!=='companies')return;
+      if(!host.isConnected||adminCurrentTab!=='doctorProductAccess')return;
       input.disabled=false;
       chosen.textContent=approved.length?approved.length+' approved doctor(s) loaded from Supabase.':'No approved doctors found in Supabase.';
     }catch(error){
@@ -2947,7 +2956,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
 <!-- V98.10: Sales Reports include only Confirmed, Dispatched and Delivered orders. -->
 
-<!-- V98.15: One unified Companies tab; no duplicate Company Master tab. -->
+<!-- V98.16: Restore separate Doctor Product Access tab; preserve unified Companies management; no duplicate Company Master tab. -->
 <script>
 (function(){
  'use strict';
