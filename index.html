@@ -2947,51 +2947,89 @@ document.addEventListener('DOMContentLoaded',function(){
 
 <!-- V98.10: Sales Reports include only Confirmed, Dispatched and Delivered orders. -->
 
-<!-- V98.12: Supabase Companies + JM restoration -->
-<script>
-/* V98.12: Supabase-first company management; restore JM safely and provide explicit Claircet mapping. */
-(function(){
- 'use strict';
- const client=()=>window.anSupabase;
- const slug=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'company';
- const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let companyRows=[];
- async function adminClient(){const c=client();if(!c)throw Error('Supabase connection ലഭ്യമല്ല.');const {data:{session},error}=await c.auth.getSession();if(error)throw error;if(!session)throw Error('Admin login ആവശ്യമാണ്.');const {data:p,error:pe}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();if(pe)throw pe;if(p?.role!=='admin'||p?.approval_status!=='approved')throw Error('Approved Admin access ആവശ്യമാണ്.');return c;}
- async function loadCompanies(c){const {data,error}=await c.from('companies').select('id,name,is_active,sort_order,data').order('sort_order',{ascending:true});if(error)throw error;companyRows=data||[];let jm=companyRows.find(x=>String(x.name||'').trim().toLowerCase()==='jm');if(!jm){const {data:created,error:ce}=await c.from('companies').insert({id:'co_jm',name:'JM',is_active:true,sort_order:1,data:{restored_by:'V98.12'}}).select('id,name,is_active,sort_order,data').single();if(ce)throw ce;companyRows.push(created);}
- }
- function companyUI(){const el=document.getElementById('adminContent');if(!el)return;el.innerHTML=`<h3>Companies – Supabase</h3><p class="pack">Company വിവരങ്ങൾ Supabase-ൽ നിന്നാണ് ലഭിക്കുന്നത്. JM company പഴയ company ആയി തിരിച്ചുകൊണ്ടുവന്നിട്ടുണ്ട്. പുതിയ company ഇവിടെ ചേർക്കാം.</p><div class="panel"><h4>Add New Company</h4><div class="field"><label>Company name</label><input id="v9812CompanyName" class="search" placeholder="Company name"></div><button class="btn" id="v9812AddCompany">＋ Add Company</button><p id="v9812CompanyStatus" class="pack" role="status"></p></div><h4 style="margin-top:16px">Company List (${companyRows.length})</h4>${companyRows.map(x=>`<div class="cartrow"><b style="flex:1">${esc(x.name)}</b><span class="pack">${x.is_active===false?'Inactive':'Active'}</span></div>`).join('')}<div class="panel" style="margin-top:16px"><h4>Claircet – Company correction</h4><p class="pack">Claircet-ന്റെ നിലവിലുള്ള Supabase records പരിശോധിച്ച് ശരിയായ product record മാത്രം JM-ലേക്ക് മാറ്റുക. Order history ഇല്ലാതാക്കില്ല.</p><button class="btn" id="v9812FindClaircet">Find Claircet products</button><div id="v9812ClaircetRows"></div></div>`;
- document.getElementById('v9812AddCompany').onclick=addCompany;document.getElementById('v9812FindClaircet').onclick=findClaircet;}
- async function addCompany(){const btn=document.getElementById('v9812AddCompany'),status=document.getElementById('v9812CompanyStatus');try{btn.disabled=true;const name=(document.getElementById('v9812CompanyName').value||'').trim();if(!name)throw Error('Company name നൽകുക.');const c=await adminClient();if(companyRows.some(x=>String(x.name).trim().toLowerCase()===name.toLowerCase()))throw Error('ഈ company ഇതിനകം ഉണ്ട്.');const id='co_'+slug(name);const {error}=await c.from('companies').insert({id,name,is_active:true,sort_order:companyRows.length+1,data:{}});if(error)throw error;status.textContent='Company Supabase-ൽ ചേർത്തു.';await loadCompanies(c);companyUI();}catch(e){status.textContent='Save ചെയ്തില്ല: '+(e.message||e);}finally{if(btn)btn.disabled=false;}}
- async function findClaircet(){const host=document.getElementById('v9812ClaircetRows');host.textContent='Supabase പരിശോധിക്കുന്നു…';try{const c=await adminClient();const jm=companyRows.find(x=>x.name.trim().toLowerCase()==='jm');if(!jm)throw Error('JM company ലഭ്യമല്ല.');const {data,error}=await c.from('products').select('id,name,company_id,is_active,stock,data').ilike('name','%claircet%');if(error)throw error;const rows=data||[];if(!rows.length){host.textContent='Claircet product Supabase-ൽ കണ്ടെത്തിയില്ല.';return;}host.innerHTML=rows.map(p=>{const co=companyRows.find(x=>x.id===p.company_id);return `<div class="cartrow" style="align-items:center;gap:8px"><div style="flex:1"><b>${esc(p.name)}</b><div class="pack">Company: ${esc(co?.name||p.company_id)} · Stock: ${Number(p.stock||0)}</div><small>${esc(p.id)}</small></div>${p.company_id===jm.id?'<span class="pack">JM ✓</span>':`<button class="btn" type="button" data-v9812-move="${esc(p.id)}">Move this record to JM</button>`}</div>`;}).join('');host.querySelectorAll('[data-v9812-move]').forEach(b=>b.onclick=()=>moveClaircet(b.dataset.v9812Move));}catch(e){host.textContent='Load failed: '+(e.message||e);}}
- async function moveClaircet(id){if(!confirm('ഈ Claircet product record മാത്രം JM company-യിലേക്ക് മാറ്റട്ടേ? Stock, product ID, orders എന്നിവ മാറ്റില്ല.'))return;try{const c=await adminClient(),jm=companyRows.find(x=>x.name.trim().toLowerCase()==='jm');const {error}=await c.from('products').update({company_id:jm.id}).eq('id',id);if(error)throw error;alert('Product JM-ലേക്ക് മാറ്റി.');await findClaircet();}catch(e){alert('Update ചെയ്തില്ല: '+(e.message||e));}}
- const original=window.renderAdminTab;if(typeof original==='function'){window.renderAdminTab=function(){original.apply(this,arguments);if(window.adminCurrentTab==='companies'||adminCurrentTab==='companies'){const el=document.getElementById('adminContent');if(el){el.innerHTML='<h3>Companies</h3><p class="pack">Supabase company list load ചെയ്യുന്നു…</p>';adminClient().then(loadCompanies).then(companyUI).catch(e=>{el.innerHTML='<h3>Companies</h3><p class="pack">Supabase load failed: '+esc(e.message||e)+'</p><button class="btn" onclick="renderAdminTab()">Retry</button>';});}}};}
-})();
-</script>
-
-
-<!-- V98.14: Company Master edit, activate/deactivate, and safe delete controls. -->
+<!-- V98.15: One unified Companies tab; no duplicate Company Master tab. -->
 <script>
 (function(){
  'use strict';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const slug=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'company';
  let rows=[];
- async function getAdminClient(){const c=window.anSupabase;if(!c)throw Error('Supabase connection ലഭ്യമല്ല.');const {data:{session},error}=await c.auth.getSession();if(error)throw error;if(!session)throw Error('Supabase Admin session ലഭ്യമല്ല. വീണ്ടും Admin login ചെയ്യുക.');const {data:p,error:pe}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();if(pe)throw pe;if(p?.role!=='admin'||p?.approval_status!=='approved')throw Error('Approved Admin access ആവശ്യമാണ്.');return c;}
- async function load(c){let {data,error}=await c.from('companies').select('id,name,is_active,sort_order,data').order('sort_order',{ascending:true});if(error)throw error;rows=data||[];if(!rows.some(x=>String(x.name||'').trim().toLowerCase()==='jm')){const {data:jm,error:je}=await c.from('companies').insert({id:'co_jm',name:'JM',is_active:true,sort_order:1,data:{restored_by:'V98.13'}}).select('id,name,is_active,sort_order,data').single();if(je)throw je;rows.push(jm);}}
- function render(){const el=document.getElementById('adminContent');if(!el)return;el.innerHTML=`<h3>Company Master – Supabase</h3><p class="pack">Companies Supabase-ൽ നിന്നാണ് ലഭിക്കുന്നത്. Doctor Product Access screen വേറെയായി തുടരും.</p><div class="panel"><h4>Add New Company</h4><div class="field"><label>Company name</label><input id="v9813CompanyName" class="search" placeholder="Company name"></div><button class="btn" id="v9813Add">＋ Add Company</button><p id="v9813Status" class="pack" role="status"></p></div><h4 style="margin-top:16px">Company List (${rows.length})</h4>${rows.map(x=>`<div class="panel" style="margin:8px 0;padding:12px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1;min-width:110px">${esc(x.name)}</b><span class="pack">${x.is_active===false?'Inactive':'Active'}</span></div><div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn outline" type="button" data-v9814-edit="${esc(x.id)}">Edit name</button><button class="btn outline" type="button" data-v9814-toggle="${esc(x.id)}">${x.is_active===false?'Activate':'Deactivate'}</button><button class="btn outline" type="button" data-v9814-delete="${esc(x.id)}">Delete</button></div></div>`).join('')}<p class="pack">കമ്പനിയിൽ Products ബന്ധിപ്പിച്ചിട്ടുണ്ടെങ്കിൽ Delete അനുവദിക്കില്ല. അത്തരം Company-യെ Deactivate ചെയ്യാം; പഴയ orders/products സുരക്ഷിതമായി തുടരും.</p><div class="panel" style="margin-top:16px"><h4>Claircet – JM correction</h4><p class="pack">ആദ്യം records പരിശോധിക്കുക. ശരിയായ Claircet record മാത്രം JM-ലേക്ക് മാറ്റുക; product ID, stock, order history എന്നിവ മാറ്റില്ല.</p><button class="btn" id="v9813Find">Find Claircet products</button><div id="v9813Results"></div></div>`;
- document.getElementById('v9813Add').onclick=add;document.getElementById('v9813Find').onclick=find;
- el.querySelectorAll('[data-v9814-edit]').forEach(b=>b.onclick=()=>editCompany(b.dataset.v9814Edit));
- el.querySelectorAll('[data-v9814-toggle]').forEach(b=>b.onclick=()=>toggleCompany(b.dataset.v9814Toggle));
- el.querySelectorAll('[data-v9814-delete]').forEach(b=>b.onclick=()=>deleteCompany(b.dataset.v9814Delete));}
- async function add(){const b=document.getElementById('v9813Add'),st=document.getElementById('v9813Status');try{b.disabled=true;const name=(document.getElementById('v9813CompanyName').value||'').trim();if(!name)throw Error('Company name നൽകുക.');const c=await getAdminClient();if(rows.some(x=>String(x.name||'').trim().toLowerCase()===name.toLowerCase()))throw Error('ഈ Company ഇതിനകം ഉണ്ട്.');const id='co_'+slug(name);const {error}=await c.from('companies').insert({id,name,is_active:true,sort_order:rows.length+1,data:{}});if(error)throw error;await load(c);render();const n=document.getElementById('v9813Status');if(n)n.textContent='Company Supabase-ൽ ചേർത്തു.';}catch(e){st.textContent='Save ചെയ്തില്ല: '+(e.message||e);}finally{if(b)b.disabled=false;}}
- async function refreshCompanyMaster(message){const c=await getAdminClient();await load(c);render();if(message){const st=document.getElementById('v9813Status');if(st)st.textContent=message;}}
- async function editCompany(id){const company=rows.find(x=>x.id===id);if(!company)return;const name=prompt('പുതിയ Company name നൽകുക:',company.name);if(name===null)return;const clean=name.trim();if(!clean){alert('Company name ഒഴിഞ്ഞുകൂടാ.');return;}if(rows.some(x=>x.id!==id&&String(x.name||'').trim().toLowerCase()===clean.toLowerCase())){alert('ഈ പേരിൽ Company ഇതിനകം ഉണ്ട്.');return;}try{const c=await getAdminClient();const {error}=await c.from('companies').update({name:clean}).eq('id',id);if(error)throw error;await refreshCompanyMaster('Company name Supabase-ൽ update ചെയ്തു.');}catch(e){alert('Update ചെയ്തില്ല: '+(e.message||e));}}
- async function toggleCompany(id){const company=rows.find(x=>x.id===id);if(!company)return;const active=company.is_active===false;if(!confirm(active?'ഈ Company വീണ്ടും Active ആക്കണോ?':'ഈ Company Deactivate ചെയ്യണോ? Doctor portal-ൽ ഇനി കാണിക്കില്ല; പഴയ products/orders delete ചെയ്യില്ല.'))return;try{const c=await getAdminClient();const {error}=await c.from('companies').update({is_active:active}).eq('id',id);if(error)throw error;await refreshCompanyMaster(active?'Company Active ആക്കി.':'Company Deactivate ചെയ്തു.');}catch(e){alert('Status മാറ്റിയില്ല: '+(e.message||e));}}
- async function deleteCompany(id){const company=rows.find(x=>x.id===id);if(!company)return;if(String(company.name||'').trim().toLowerCase()==='alpha natural'||String(company.name||'').trim().toLowerCase()==='jm'){alert('Alpha Natural, JM എന്നീ പ്രധാന കമ്പനികൾ Delete ചെയ്യാൻ അനുവദിക്കില്ല. ആവശ്യമെങ്കിൽ Deactivate ചെയ്യാം.');return;}if(!confirm('“'+company.name+'” Company delete ചെയ്യാൻ ശ്രമിക്കട്ടേ? Products അല്ലെങ്കിൽ Doctor access ബന്ധിപ്പിച്ചിട്ടുണ്ടെങ്കിൽ delete തടയും.'))return;try{const c=await getAdminClient();const [pr,ac]=await Promise.all([c.from('products').select('id').eq('company_id',id).limit(1),c.from('doctor_company_access').select('doctor_id').eq('company_id',id).limit(1)]);if(pr.error)throw pr.error;if(ac.error)throw ac.error;if((pr.data||[]).length||(ac.data||[]).length){alert('ഈ Company-യുമായി Products അല്ലെങ്കിൽ Doctor access ബന്ധിപ്പിച്ചിട്ടുണ്ട്. Data സുരക്ഷയ്ക്കായി hard delete ചെയ്തില്ല. Deactivate option ഉപയോഗിക്കുക.');return;}const {error}=await c.from('companies').delete().eq('id',id);if(error)throw error;await refreshCompanyMaster('Company delete ചെയ്തു.');}catch(e){alert('Delete ചെയ്തില്ല: '+(e.message||e));}}
- async function find(){const host=document.getElementById('v9813Results');host.textContent='Supabase പരിശോധിക്കുന്നു…';try{const c=await getAdminClient(),jm=rows.find(x=>String(x.name||'').trim().toLowerCase()==='jm');if(!jm)throw Error('JM company ലഭ്യമല്ല.');const {data,error}=await c.from('products').select('id,name,company_id,stock').ilike('name','%claircet%');if(error)throw error;if(!data?.length){host.textContent='Claircet product Supabase-ൽ കണ്ടെത്തിയില്ല.';return;}host.innerHTML=data.map(p=>{const co=rows.find(x=>x.id===p.company_id);return `<div class="cartrow" style="align-items:center;gap:8px"><div style="flex:1"><b>${esc(p.name)}</b><div class="pack">Company: ${esc(co?.name||p.company_id)} · Stock: ${Number(p.stock||0)}</div><small>${esc(p.id)}</small></div>${p.company_id===jm.id?'<span class="pack">JM ✓</span>':`<button class="btn" data-v9813-move="${esc(p.id)}">Move to JM</button>`}</div>`;}).join('');host.querySelectorAll('[data-v9813-move]').forEach(b=>b.onclick=()=>move(b.dataset.v9813Move));}catch(e){host.textContent='Load failed: '+(e.message||e);}}
- async function move(id){if(!confirm('ഈ Claircet record മാത്രം JM-ലേക്ക് മാറ്റട്ടേ?'))return;try{const c=await getAdminClient(),jm=rows.find(x=>String(x.name||'').trim().toLowerCase()==='jm');const {error}=await c.from('products').update({company_id:jm.id}).eq('id',id);if(error)throw error;alert('Company mapping updated.');find();}catch(e){alert('Update ചെയ്തില്ല: '+(e.message||e));}}
+ async function adminClient(){
+   const c=window.anSupabase;if(!c)throw Error('Supabase connection ലഭ്യമല്ല.');
+   const {data:{session},error}=await c.auth.getSession();if(error)throw error;
+   if(!session)throw Error('Admin login ആവശ്യമാണ്.');
+   const {data:p,error:pe}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();
+   if(pe)throw pe;if(p?.role!=='admin'||p?.approval_status!=='approved')throw Error('Approved Admin access ആവശ്യമാണ്.');
+   return c;
+ }
+ async function load(c){
+   const {data,error}=await c.from('companies').select('id,name,is_active,sort_order,data').order('sort_order',{ascending:true});
+   if(error)throw error;rows=data||[];
+   if(!rows.some(x=>String(x.name||'').trim().toLowerCase()==='jm')){
+     const {data:jm,error:je}=await c.from('companies').insert({id:'co_jm',name:'JM',is_active:true,sort_order:1,data:{restored_by:'V98.15'}}).select('id,name,is_active,sort_order,data').single();
+     if(je)throw je;rows.push(jm);
+   }
+ }
+ function render(){
+   const el=document.getElementById('adminContent');if(!el)return;
+   el.innerHTML=`<h3>Companies – Supabase</h3>
+   <p class="pack">Company വിവരങ്ങൾ ഇവിടെ മാത്രം നിയന്ത്രിക്കാം. Doctor Product Access screen-ൽ Doctor-ന് Company അനുവദിക്കുന്ന ക്രമീകരണം തുടരും.</p>
+   <div class="panel"><h4>Add New Company</h4><div class="field"><label>Company name</label><input id="v9815Name" class="search" placeholder="Company name"></div><button class="btn" id="v9815Add">＋ Add Company</button><p id="v9815Status" class="pack" role="status"></p></div>
+   <h4 style="margin-top:16px">Company List (${rows.length})</h4>
+   ${rows.map(x=>`<div class="panel" style="margin:8px 0;padding:12px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1;min-width:110px">${esc(x.name)}</b><span class="pack">${x.is_active===false?'Inactive':'Active'}</span></div><div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn outline" type="button" data-v9815-edit="${esc(x.id)}">Edit</button><button class="btn outline" type="button" data-v9815-toggle="${esc(x.id)}">${x.is_active===false?'Activate':'Deactivate'}</button><button class="btn outline" type="button" data-v9815-delete="${esc(x.id)}">Delete</button></div></div>`).join('')}
+   <p class="pack">Products അല്ലെങ്കിൽ Doctor access ബന്ധിപ്പിച്ചിട്ടുള്ള Company hard delete ചെയ്യില്ല. അത്തരം Company Deactivate ചെയ്യാം. Alpha Natural, JM എന്നിവ സംരക്ഷിതമാണ്.</p>`;
+   document.getElementById('v9815Add').onclick=add;
+   el.querySelectorAll('[data-v9815-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.v9815Edit));
+   el.querySelectorAll('[data-v9815-toggle]').forEach(b=>b.onclick=()=>toggle(b.dataset.v9815Toggle));
+   el.querySelectorAll('[data-v9815-delete]').forEach(b=>b.onclick=()=>remove(b.dataset.v9815Delete));
+ }
+ async function refresh(message){const c=await adminClient();await load(c);render();const st=document.getElementById('v9815Status');if(st&&message)st.textContent=message;}
+ async function add(){
+   const b=document.getElementById('v9815Add'),st=document.getElementById('v9815Status');
+   try{b.disabled=true;const name=(document.getElementById('v9815Name').value||'').trim();if(!name)throw Error('Company name നൽകുക.');
+     const c=await adminClient();if(rows.some(x=>String(x.name||'').trim().toLowerCase()===name.toLowerCase()))throw Error('ഈ Company ഇതിനകം ഉണ്ട്.');
+     const id='co_'+slug(name);const {error}=await c.from('companies').insert({id,name,is_active:true,sort_order:rows.length+1,data:{}});
+     if(error)throw error;await refresh('Company Supabase-ൽ ചേർത്തു.');
+   }catch(e){if(st)st.textContent='Save ചെയ്തില്ല: '+(e.message||e);}finally{if(b)b.disabled=false;}
+ }
+ async function edit(id){
+   const x=rows.find(r=>r.id===id);if(!x)return;
+   if(['alpha natural','jm'].includes(String(x.name||'').trim().toLowerCase())){alert('പ്രധാന Company പേരുകൾ മാറ്റാൻ അനുവദിക്കില്ല.');return;}
+   const name=prompt('പുതിയ Company name നൽകുക:',x.name);if(name===null)return;const clean=name.trim();
+   if(!clean){alert('Company name ഒഴിഞ്ഞുകൂടാ.');return;}
+   if(rows.some(r=>r.id!==id&&String(r.name||'').trim().toLowerCase()===clean.toLowerCase())){alert('ഈ പേരിൽ Company ഇതിനകം ഉണ്ട്.');return;}
+   try{const c=await adminClient();const {error}=await c.from('companies').update({name:clean}).eq('id',id);if(error)throw error;await refresh('Company name update ചെയ്തു.');}
+   catch(e){alert('Update ചെയ്തില്ല: '+(e.message||e));}
+ }
+ async function toggle(id){
+   const x=rows.find(r=>r.id===id);if(!x)return;const active=x.is_active===false;
+   if(!confirm(active?'ഈ Company വീണ്ടും Active ആക്കണോ?':'ഈ Company Deactivate ചെയ്യണോ? Doctor portal-ൽ ഇനി കാണിക്കില്ല; products/orders delete ചെയ്യില്ല.'))return;
+   try{const c=await adminClient();const {error}=await c.from('companies').update({is_active:active}).eq('id',id);if(error)throw error;await refresh(active?'Company Active ആക്കി.':'Company Deactivate ചെയ്തു.');}
+   catch(e){alert('Status മാറ്റിയില്ല: '+(e.message||e));}
+ }
+ async function remove(id){
+   const x=rows.find(r=>r.id===id);if(!x)return;
+   if(['alpha natural','jm'].includes(String(x.name||'').trim().toLowerCase())){alert('Alpha Natural, JM എന്നിവ Delete ചെയ്യാൻ അനുവദിക്കില്ല.');return;}
+   if(!confirm('“'+x.name+'” Company delete ചെയ്യണോ?'))return;
+   try{const c=await adminClient();
+     const [pr,ac]=await Promise.all([c.from('products').select('id').eq('company_id',id).limit(1),c.from('doctor_company_access').select('doctor_id').eq('company_id',id).limit(1)]);
+     if(pr.error)throw pr.error;if(ac.error)throw ac.error;
+     if((pr.data||[]).length||(ac.data||[]).length){alert('Products അല്ലെങ്കിൽ Doctor access ബന്ധിപ്പിച്ചിട്ടുണ്ട്. Delete ചെയ്യില്ല; Deactivate ചെയ്യുക.');return;}
+     const {error}=await c.from('companies').delete().eq('id',id);if(error)throw error;await refresh('Company delete ചെയ്തു.');
+   }catch(e){alert('Delete ചെയ്തില്ല: '+(e.message||e));}
+ }
  const prior=window.renderAdminTab;
- if(typeof prior==='function')window.renderAdminTab=function(){if(typeof adminCurrentTab!=='undefined'&&adminCurrentTab==='companymaster'){const el=document.getElementById('adminContent');if(el)el.innerHTML='<h3>Company Master</h3><p class="pack">Supabase-ൽ നിന്ന് load ചെയ്യുന്നു…</p>';getAdminClient().then(load).then(render).catch(e=>{const x=document.getElementById('adminContent');if(x)x.innerHTML='<h3>Company Master</h3><p class="pack">Load failed: '+esc(e.message||e)+'</p><button class="btn" onclick="renderAdminTab()">Retry</button>';});return;}return prior.apply(this,arguments);};
- const nav=document.querySelector('#adminPage .tabs');if(nav&&!document.getElementById('v9813CompanyMasterTab')){const b=document.createElement('button');b.id='v9813CompanyMasterTab';b.type='button';b.className='tab';b.textContent='Company Master';b.onclick=function(){adminTab('companymaster',b);};nav.appendChild(b);}
+ if(typeof prior==='function')window.renderAdminTab=function(){
+   if(typeof adminCurrentTab!=='undefined'&&adminCurrentTab==='companies'){
+     const el=document.getElementById('adminContent');if(el)el.innerHTML='<h3>Companies – Supabase</h3><p class="pack">Supabase-ൽ നിന്ന് load ചെയ്യുന്നു…</p>';
+     adminClient().then(load).then(render).catch(e=>{const x=document.getElementById('adminContent');if(x)x.innerHTML='<h3>Companies</h3><p class="pack">Load failed: '+esc(e.message||e)+'</p><button class="btn" onclick="renderAdminTab()">Retry</button>';});
+     return;
+   }
+   return prior.apply(this,arguments);
+ };
+ // Remove the redundant Company Master navigation button if an earlier version added it.
+ const old=document.getElementById('v9813CompanyMasterTab');if(old)old.remove();
+ const nav=document.querySelector('#adminPage .tabs');
+ if(nav){Array.from(nav.querySelectorAll('button')).forEach(b=>{if((b.textContent||'').trim().toLowerCase()==='company master')b.remove();});}
 })();
 </script>
