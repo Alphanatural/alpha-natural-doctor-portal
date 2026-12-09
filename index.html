@@ -3160,9 +3160,12 @@ document.addEventListener('DOMContentLoaded',function(){
  window.priceFor=function(p){
    const d=window.currentDoctor||(typeof currentDoctor!=='undefined'?currentDoctor:null);
    if(d){const pr=d.special_pricing||(d.profile_data&&d.profile_data.special_pricing);if(pr&&typeof pr==='object'){
-     const k=productKey(p),co=companyName(p);let disc=null;
-     if(Object.prototype.hasOwnProperty.call(pr.products||{},k))disc=num(pr.products[k]);
-     else if(Object.prototype.hasOwnProperty.call(pr.companies||{},co))disc=num(pr.companies[co]);
+     const k=String(p.id||productKey(p));
+     const stored=(pr.products||{})[k];
+     if(stored&&typeof stored==='object'&&Number.isFinite(Number(stored.unit_price)))return Number(stored.unit_price);
+     if(stored!==undefined){const disc=num(stored);if(disc!==null)return Math.round(Number(p.mrp||0)*(1-disc/100)*100)/100;}
+     const co=companyName(p);let disc=null;
+     if(Object.prototype.hasOwnProperty.call(pr.companies||{},co))disc=num(pr.companies[co]);
      else disc=num(pr.all_discount);
      if(disc!==null)return Math.round(Number(p.mrp||0)*(1-disc/100)*100)/100;
    }}
@@ -3469,6 +3472,18 @@ if(typeof anV9834PreviousSave==='function'){
         username: d.username || profile.legacy_username || auth.user.email,
         status: 'Approved'
       };
+      // Load this doctor's cloud prices using the authenticated Doctor Supabase session.
+      const { data: priceRows, error: priceError } = await supa.from('doctor_prices')
+        .select('product_id,unit_price,discount_percent')
+        .eq('doctor_id', profile.id);
+      if (priceError) throw new Error('Could not load your approved special prices: ' + priceError.message);
+      currentDoctor.special_pricing = { products: {} };
+      (priceRows || []).forEach(r => {
+        currentDoctor.special_pricing.products[String(r.product_id)] = {
+          unit_price: Number(r.unit_price),
+          discount_percent: Number(r.discount_percent)
+        };
+      });
       window.currentDoctor = currentDoctor;
       const nav = byId('loginNav');
       if (nav) nav.textContent = 'Dr. ' + String(currentDoctor.name).split(' ')[0];
@@ -3938,4 +3953,4 @@ if(typeof anV9834PreviousSave==='function'){
 </script>
 
 
-<!-- V98.43: Special Pricing loads live Supabase products/company masters, reads MRP from products.data, and verifies saved rows by read-back. Previous: Special Pricing admin save/read migrated to doctor_prices composite key doctor_id,product_id; Product Access reads active products from Supabase. now loads active products from Supabase by company_id and saves access by product UUID; footer version updated. and Doctor Product Access now read/write Supabase doctor_company_access and doctor_product_access; no Local Storage fallback for these admin controls. -->
+<!-- V98.44: Doctor login loads doctor_prices using authenticated doctor UUID; storefront/cart/checkout priceFor resolves stored unit_price by product UUID. Previous V98.43: Special Pricing loads live Supabase products/company masters, reads MRP from products.data, and verifies saved rows by read-back. Previous: Special Pricing admin save/read migrated to doctor_prices composite key doctor_id,product_id; Product Access reads active products from Supabase. now loads active products from Supabase by company_id and saves access by product UUID; footer version updated. and Doctor Product Access now read/write Supabase doctor_company_access and doctor_product_access; no Local Storage fallback for these admin controls. -->
