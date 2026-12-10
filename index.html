@@ -4153,3 +4153,92 @@ if(typeof anV9834PreviousSave==='function'){
   else updateFooter();
 })();
 </script>
+
+<script>
+/* V98.49: Cloud Activity Log viewer backed by public.order_activity_log. */
+(function(){
+  'use strict';
+  const escA = v => (typeof window.esc === 'function' ? window.esc(String(v ?? '')) :
+    String(v ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
+  const fmtA = v => { try { return new Date(v).toLocaleString(); } catch(e) { return String(v||'—'); } };
+  const briefA = obj => {
+    if(!obj) return '—';
+    const status=obj.status || '—';
+    const total=obj.total!=null ? '₹'+obj.total : '';
+    const shipping=obj.order_data && obj.order_data.shipping;
+    const recipient=shipping && shipping.name ? ' · Delivery: '+shipping.name : '';
+    const items=obj.order_data && Array.isArray(obj.order_data.items) ? ' · '+obj.order_data.items.length+' item(s)' : '';
+    return [status,total].filter(Boolean).join(' · ')+items+recipient;
+  };
+  let cloudRows=[];
+  async function loadCloudActivity(){
+    const c=window.anSupabase;
+    if(!c) throw new Error('Admin Supabase session not available. Please login again.');
+    const {data,error}=await c.from('order_activity_log')
+      .select('id,order_id,actor_id,actor_role,actor_name,action,old_data,new_data,created_at')
+      .order('created_at',{ascending:false})
+      .limit(500);
+    if(error) throw error;
+    cloudRows=data||[];
+    return cloudRows;
+  }
+  function exportCloudActivity(){
+    const rows=[['Date / Time','Order ID','User','Role','Action','Old Details','New Details'],
+      ...cloudRows.map(x=>[
+        fmtA(x.created_at),x.order_id,x.actor_name,x.actor_role,x.action,
+        briefA(x.old_data),briefA(x.new_data)
+      ])];
+    const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='alpha-natural-cloud-activity-log.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  window.anRenderActivity=async function(){
+    const el=document.getElementById('adminContent');if(!el)return;
+    el.innerHTML='<h3>Cloud Activity Log</h3><p class="pack">Supabase Order History · Loading latest 500 activities…</p>';
+    try{
+      const rows=await loadCloudActivity();
+      if(!document.getElementById('adminContent'))return;
+      el.innerHTML='<h3>Cloud Activity Log</h3>'+
+        '<p class="pack">Order create, edit and status changes saved in Supabase. Latest 500 records.</p>'+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">'+
+        '<button class="btn outline" onclick="anExportCloudActivity()">Download Cloud Log CSV</button>'+
+        '<button class="btn outline" onclick="anRenderActivity()">Refresh</button></div>'+
+        (rows.length?'<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><thead><tr>'+
+          '<th align="left">Date / Time</th><th align="left">Order ID</th><th align="left">User</th><th align="left">Action</th><th align="left">Previous</th><th align="left">Updated</th>'+
+          '</tr></thead><tbody>'+rows.map(x=>'<tr>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(fmtA(x.created_at))+'</td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.order_id)+'</td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.actor_name||'Unknown')+'<br><small>'+escA(x.actor_role||'')+'</small></td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.action)+'</td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(briefA(x.old_data))+'</td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(briefA(x.new_data))+'</td>'+
+          '</tr>').join('')+'</tbody></table></div>':'<div class="empty">No cloud order activity recorded yet. New order activity will appear here.</div>');
+    }catch(e){
+      el.innerHTML='<h3>Cloud Activity Log</h3><p class="pack" style="color:#b42318">Cloud log load failed: '+escA(e.message||e)+'</p>'+
+        '<button class="btn" onclick="anRenderActivity()">Retry</button>'+
+        '<p class="pack">Check Admin login and the order_activity_admin_read policy.</p>';
+    }
+  };
+  window.anExportCloudActivity=exportCloudActivity;
+  // Keep existing Activity Log navigation and permission handling.
+  const oldTab=window.adminTab;
+  if(typeof oldTab==='function'&&!oldTab.__v9849){
+    const wrapped=function(t,b){const result=oldTab.apply(this,arguments);if(t==='activity')window.anRenderActivity();return result;};
+    wrapped.__v9849=true;window.adminTab=wrapped;
+  }
+  const oldRender=window.renderAdminTab;
+  if(typeof oldRender==='function'&&!oldRender.__v9849){
+    const wrapped=function(){if(window.adminCurrentTab==='activity'){if(window.anSignedInStaff&&typeof window.anCan==='function'&&!window.anCan('activity')){alert('You do not have permission to access Activity Log.');return;}return window.anRenderActivity();}return oldRender.apply(this,arguments);};
+    wrapped.__v9849=true;window.renderAdminTab=wrapped;
+  }
+  function updateFooter(){
+    const candidates=[...document.querySelectorAll('footer,.footer,[id*="footer" i]')];
+    const el=candidates.find(x=>(x.textContent||'').includes('V98.48'));
+    if(el) el.textContent=el.textContent.replace('V98.48','V98.49');
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateFooter,{once:true});
+  else updateFooter();
+})();
+</script>
