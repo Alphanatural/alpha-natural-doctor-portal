@@ -4278,3 +4278,43 @@ if(typeof anV9834PreviousSave==='function'){
   else setVersion();
 })();
 </script>
+<script>
+/* V98.51: Supabase product access is authoritative; clear stale legacy local hide flags for approved doctors. */
+(function(){
+  'use strict';
+  async function clearLegacyHiddenProducts(){
+    const doctor=window.currentDoctor || (typeof currentDoctor!=='undefined'?currentDoctor:null);
+    if(!doctor || !doctor.id || doctor.status!=='Approved') return;
+    try{
+      if(typeof doctorHidden!=='undefined' && doctorHidden && typeof doctorHidden==='object'){
+        doctorHidden[doctor.username]=[];
+        if(typeof write==='function') write('doctorHidden',doctorHidden);
+        else localStorage.setItem('doctorHidden',JSON.stringify(doctorHidden));
+      }
+      const list=Array.isArray(products)?products:(window.products||[]);
+      list.forEach(p=>{p.hidden=false;});
+      if(typeof window.renderProducts==='function') window.renderProducts();
+      if(typeof window.renderFastShopping==='function') window.renderFastShopping();
+    }catch(e){console.warn('V98.51 legacy hidden-product cleanup skipped:',e);}
+  }
+  const priorLogin=window.doctorLogin;
+  if(typeof priorLogin==='function'&&!priorLogin.__v9851){
+    const wrapped=async function(){
+      const result=await priorLogin.apply(this,arguments);
+      await clearLegacyHiddenProducts();
+      return result;
+    };
+    wrapped.__v9851=true;
+    window.doctorLogin=wrapped;
+  }
+  function syncFooterVersion(){
+    const footer=document.querySelector('.footer');
+    if(footer){
+      footer.textContent=footer.textContent.replace(/Portal V\\d+(?:\\.\\d+)?[^<]*/,'Portal V98.51 — Doctor Catalogue Visibility Fix');
+      if(!footer.textContent.includes('V98.51')) footer.textContent='ALPHA NATURAL · Doctor Ordering Portal · Portal V98.51 — Doctor Catalogue Visibility Fix';
+    }
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncFooterVersion,{once:true});
+  else syncFooterVersion();
+})();
+</script>
