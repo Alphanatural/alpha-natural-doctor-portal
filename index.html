@@ -4147,7 +4147,7 @@ if(typeof anV9834PreviousSave==='function'){
 
   function updateFooter(){
     const footer = document.querySelector('.footer');
-    if(footer) footer.textContent = 'ALPHA NATURAL · Doctor Ordering Portal · Portal V98.48 — Supabase Company Catalogue Fix';
+    if(footer) footer.textContent = 'ALPHA NATURAL · Doctor Ordering Portal · Portal V98.50 — Detailed Cloud Activity Log';
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', updateFooter, {once:true});
   else updateFooter();
@@ -4169,6 +4169,28 @@ if(typeof anV9834PreviousSave==='function'){
     const recipient=shipping && shipping.name ? ' · Delivery: '+shipping.name : '';
     const items=obj.order_data && Array.isArray(obj.order_data.items) ? ' · '+obj.order_data.items.length+' item(s)' : '';
     return [status,total].filter(Boolean).join(' · ')+items+recipient;
+  };
+  const snapshotDetailsA = obj => {
+    if(!obj) return '<span>—</span>';
+    const od=obj.order_data||{};
+    const items=Array.isArray(od.items)?od.items:[];
+    const ship=od.shipping||{};
+    const itemRows=items.map(it=>{
+      const name=it.name||it.product_name||it.productName||'Product';
+      const qty=it.qty??it.quantity??'—';
+      const price=it.price??it.unit_price??it.unitPrice;
+      const company=it.company||it.company_name||'';
+      const line=it.line_total??it.lineTotal??(price!=null&&qty!=='—'?Number(price)*Number(qty):null);
+      return '<tr><td>'+escA(name)+(company?' <small>('+escA(company)+')</small>':'')+'</td>'+
+        '<td>'+escA(qty)+'</td><td>'+(price!=null?'₹'+escA(price):'—')+'</td>'+
+        '<td>'+(line!=null?'₹'+escA(line):'—')+'</td></tr>';
+    }).join('');
+    const shipText=[ship.name,ship.mobile,ship.address,ship.city,ship.pin,ship.state].filter(Boolean).join(', ');
+    return '<div><strong>Status:</strong> '+escA(obj.status||'—')+
+      ' · <strong>Total:</strong> '+(obj.total!=null?'₹'+escA(obj.total):'—')+
+      '<div style="margin-top:6px"><strong>Delivery:</strong> '+escA(shipText||'Default / not recorded')+'</div>'+
+      (items.length?'<div style="overflow:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse"><thead><tr><th align="left">Product</th><th>Qty</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>'+itemRows+'</tbody></table></div>':'<p>No item snapshot available.</p>')+
+      '</div>';
   };
   let cloudRows=[];
   async function loadCloudActivity(){
@@ -4212,8 +4234,10 @@ if(typeof anV9834PreviousSave==='function'){
             '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.order_id)+'</td>'+
             '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.actor_name||'Unknown')+'<br><small>'+escA(x.actor_role||'')+'</small></td>'+
             '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(x.action)+'</td>'+
-            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(briefA(x.old_data))+'</td>'+
-            '<td style="padding:8px;border-top:1px solid var(--line)">'+escA(briefA(x.new_data))+'</td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+
+              '<details><summary>'+escA(briefA(x.old_data))+'</summary>'+snapshotDetailsA(x.old_data)+'</details></td>'+
+            '<td style="padding:8px;border-top:1px solid var(--line)">'+
+              '<details><summary>'+escA(briefA(x.new_data))+'</summary>'+snapshotDetailsA(x.new_data)+'</details></td>'+
           '</tr>').join('')+'</tbody></table></div>':'<div class="empty">No cloud order activity recorded yet. New order activity will appear here.</div>');
     }catch(e){
       el.innerHTML='<h3>Cloud Activity Log</h3><p class="pack" style="color:#b42318">Cloud log load failed: '+escA(e.message||e)+'</p>'+
@@ -4235,10 +4259,22 @@ if(typeof anV9834PreviousSave==='function'){
   }
   function updateFooter(){
     const candidates=[...document.querySelectorAll('footer,.footer,[id*="footer" i]')];
-    const el=candidates.find(x=>(x.textContent||'').includes('V98.48'));
-    if(el) el.textContent=el.textContent.replace('V98.48','V98.49');
+    const el=candidates.find(x=>(x.textContent||'').includes('V98.50'));
+    if(el) el.textContent=el.textContent.replace('V98.48','V98.50');
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateFooter,{once:true});
   else updateFooter();
+})();
+</script>
+<script>
+/* V98.50: Footer version label only; retain the existing footer layout. */
+(function(){
+  function setVersion(){
+    const nodes=[...document.querySelectorAll('footer,.footer,[id*="footer" i]')];
+    const node=nodes.find(x=>(x.textContent||'').includes('V98.49')||(x.textContent||'').includes('V98.48'));
+    if(node) node.textContent=node.textContent.replace(/V98\\.(48|49)/g,'V98.50');
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setVersion,{once:true});
+  else setVersion();
 })();
 </script>
