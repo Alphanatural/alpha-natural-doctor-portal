@@ -4066,3 +4066,90 @@ if(typeof anV9834PreviousSave==='function'){
 
 
 <!-- V98.46: Doctor pricing resolves by cloud UUID and normalized product name. V98.44: Doctor login loads doctor_prices using authenticated doctor UUID; storefront/cart/checkout priceFor resolves stored unit_price by product UUID. Previous V98.43: Special Pricing loads live Supabase products/company masters, reads MRP from products.data, and verifies saved rows by read-back. Previous: Special Pricing admin save/read migrated to doctor_prices composite key doctor_id,product_id; Product Access reads active products from Supabase. now loads active products from Supabase by company_id and saves access by product UUID; footer version updated. and Doctor Product Access now read/write Supabase doctor_company_access and doctor_product_access; no Local Storage fallback for these admin controls. -->
+
+<script>
+/* V98.48: Load the authenticated doctor's complete RLS-visible Supabase catalogue.
+   This replaces the legacy local-only storefront list so JM and other enabled
+   companies appear when the doctor has company/product access. */
+(function(){
+  'use strict';
+  const normalize = value => String(value || '').trim().toLowerCase().replace(/\s+/g,' ');
+  async function loadDoctorCloudCatalogue(){
+    const client = window.anDoctorSupabase || window.anSupabase;
+    const doctor = window.currentDoctor || (typeof currentDoctor !== 'undefined' ? currentDoctor : null);
+    if(!client || !doctor || !doctor.id) return;
+    const {data: rows, error} = await client
+      .from('products')
+      .select('id,company_id,name,sku,is_active,stock,data')
+      .eq('is_active', true)
+      .order('name', {ascending:true})
+      .range(0,1999);
+    if(error) throw error;
+
+    let companyMap = new Map();
+    try{
+      const ids = [...new Set((rows||[]).map(r=>String(r.company_id||'')).filter(Boolean))];
+      if(ids.length){
+        const result = await client.from('companies').select('id,name,is_active').in('id', ids);
+        if(!result.error) companyMap = new Map((result.data||[]).map(c=>[String(c.id),String(c.name||'')]));
+      }
+    }catch(e){}
+
+    const local = Array.isArray(products) ? products : (window.products||[]);
+    const byId = new Map(local.map(p=>[String(p.id||''),p]));
+    const byName = new Map(local.map(p=>[normalize(p.name),p]));
+    const cloudProducts = (rows||[]).filter(r=>r.is_active===true).map(row=>{
+      const data = row.data && typeof row.data==='object' ? row.data : {};
+      const company = companyMap.get(String(row.company_id||'')) ||
+        String(data.company || data.company_name || data.companyName || '');
+      const prior = byId.get(String(row.id)) || byName.get(normalize(row.name)) || {};
+      return {
+        ...prior, ...data,
+        id: String(row.id),
+        name: String(row.name || data.name || prior.name || 'Unnamed product'),
+        company,
+        category: data.category || data.product_category || prior.category || 'Other',
+        mrp: Number(data.mrp ?? data.MRP ?? data.price_mrp ?? data.list_price ?? prior.mrp ?? 0),
+        stock: Number(row.stock || 0),
+        hidden: false
+      };
+    });
+
+    if(Array.isArray(products)) products.splice(0, products.length, ...cloudProducts);
+    else window.products = cloudProducts;
+    if(typeof window.v46SetCloudCompanies === 'function'){
+      window.v46SetCloudCompanies([...new Set(cloudProducts.map(p=>p.company).filter(Boolean))]);
+    }
+    if(typeof window.renderProducts === 'function') window.renderProducts();
+    if(typeof window.renderFastShopping === 'function') window.renderFastShopping();
+    console.info('V98.48 doctor catalogue loaded from Supabase:', cloudProducts.length,
+      [...new Set(cloudProducts.map(p=>p.company).filter(Boolean))]);
+    return cloudProducts.length;
+  }
+
+  const oldLogin = window.doctorLogin;
+  if(typeof oldLogin === 'function' && !oldLogin.__v9848){
+    const wrapped = async function(){
+      await oldLogin.apply(this, arguments);
+      const doctor = window.currentDoctor || (typeof currentDoctor !== 'undefined' ? currentDoctor : null);
+      if(!doctor || !doctor.id || doctor.status !== 'Approved') return;
+      try{
+        const count = await loadDoctorCloudCatalogue();
+        if(count === 0) alert('നിങ്ങളുടെ Doctor Account-ന് Supabase-ൽ അനുവദിച്ച Active Products ലഭ്യമല്ല. Admin-നോട് JM Company Access പരിശോധിക്കാൻ ആവശ്യപ്പെടുക.');
+      }catch(error){
+        console.error('V98.48 Supabase catalogue load failed:', error);
+        alert('Supabase Product Catalogue load ആയില്ല: ' + (error.message || error) + '. Admin-നോട് Company Access / Product Access പരിശോധിക്കുക.');
+      }
+    };
+    wrapped.__v9848 = true;
+    window.doctorLogin = wrapped;
+  }
+
+  function updateFooter(){
+    const footer = document.querySelector('.footer');
+    if(footer) footer.textContent = 'ALPHA NATURAL · Doctor Ordering Portal · Portal V98.48 — Supabase Company Catalogue Fix';
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', updateFooter, {once:true});
+  else updateFooter();
+})();
+</script>
