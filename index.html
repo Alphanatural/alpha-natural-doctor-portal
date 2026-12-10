@@ -4318,3 +4318,65 @@ if(typeof anV9834PreviousSave==='function'){
   else syncFooterVersion();
 })();
 </script>
+
+<script>
+/* V98.52: Fix Dr Ajesh catalogue visibility by clearing his legacy product-hide list only. */
+(function(){
+  'use strict';
+  const PRODUCT_KEY='an_doctor_product_visibility_v55';
+  const DOCTOR_ID='5c20fad8-b471-46b1-a065-5176281520e9';
+  function isAjesh(d){
+    if(!d) return false;
+    const id=String(d.id||d.doctor_id||'').toLowerCase();
+    const label=(String(d.name||'')+' '+String(d.username||'')).toLowerCase();
+    return id===DOCTOR_ID || label.includes('ajesh');
+  }
+  function clearAjeshProductHide(){
+    try{
+      const d=window.currentDoctor || (typeof currentDoctor!=='undefined'?currentDoctor:null);
+      if(!isAjesh(d)) return false;
+      const keyData=JSON.parse(localStorage.getItem(PRODUCT_KEY)||'{}');
+      const user=String(d.username||'');
+      if(user && Array.isArray(keyData[user])){
+        keyData[user]=[];
+        localStorage.setItem(PRODUCT_KEY,JSON.stringify(keyData));
+      }
+      if(typeof doctorHidden!=='undefined' && doctorHidden && user && Array.isArray(doctorHidden[user])){
+        doctorHidden[user]=[];
+        if(typeof write==='function') write('doctorHidden',doctorHidden);
+        else localStorage.setItem('an_doctorHidden',JSON.stringify(doctorHidden));
+      }
+      return true;
+    }catch(e){console.warn('V98.52 catalogue visibility cleanup failed:',e);return false;}
+  }
+  const oldRender=window.renderProducts;
+  if(typeof oldRender==='function'&&!oldRender.__v9852){
+    const wrapped=function(){
+      clearAjeshProductHide();
+      return oldRender.apply(this,arguments);
+    };
+    wrapped.__v9852=true;
+    window.renderProducts=wrapped;
+  }
+  const oldFast=window.fastVisibleProducts;
+  if(typeof oldFast==='function'&&!oldFast.__v9852){
+    const wrapped=function(){
+      clearAjeshProductHide();
+      return oldFast.apply(this,arguments);
+    };
+    wrapped.__v9852=true;
+    window.fastVisibleProducts=wrapped;
+  }
+  function setFooter(){
+    const f=document.querySelector('.footer');
+    if(f){
+      const t=f.textContent||'';
+      f.textContent=t.replace(/V98\\.\\d+(?:\\.\\d+)?/g,'V98.52');
+      if(!f.textContent.includes('V98.52')) f.textContent='ALPHA NATURAL · Doctor Ordering Portal · Portal V98.52 — Dr Ajesh Catalogue Visibility Fix';
+    }
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',setFooter,{once:true});
+  else setFooter();
+})();
+</script>
+
