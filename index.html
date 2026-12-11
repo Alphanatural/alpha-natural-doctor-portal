@@ -2388,148 +2388,7 @@ document.addEventListener('DOMContentLoaded',function(){
 </script>
 
 
-<script>
-/* V90: Supabase catalogue load timeout and staged diagnostics. Based on V89.
-/* V98.8: Fix order status stock refresh to use the top-level products catalogue. Based on V98.7.
-/* V98.7: Stable product IDs; preserve Supabase stock during catalogue sync.
-   V89: Explicit Supabase Companies + Products catalogue sync.
-   Uses the existing Supabase Auth session and RLS; never embeds a service-role key. */
-(function(){
-  'use strict';
-  const panelId='anV89CatalogueSync';
-  const client=()=>window.anSupabase;
-  const slug=v=>String(v||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'item';
-  const escV=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function localCompanies(){
-    let a=[];try{a=JSON.parse(localStorage.getItem('an_companies_v1')||'[]')}catch(e){}
-    if(!Array.isArray(a))a=[];
-    (Array.isArray(products)?products:[]).forEach(p=>{if(p.company)a.push(p.company)});
-    a.unshift('Alpha Natural');
-    return [...new Set(a.map(x=>String(x||'').trim()).filter(Boolean))];
-  }
-  function setStatus(msg,isError){
-    const el=document.getElementById('anV89SyncStatus');
-    if(el){el.textContent=msg;el.style.color=isError?'#b42318':'#176b3a'}
-  }
-  function addPanel(){
-    const workspace=document.getElementById('adminWorkspace');
-    if(!workspace||workspace.classList.contains('hidden')||document.getElementById(panelId))return;
-    const panel=document.createElement('section');
-    panel.id=panelId;
-    panel.style.cssText='margin:12px 0;padding:14px;border:1px solid #d7dfeb;border-radius:12px;background:#fff;color:#182230';
-    panel.innerHTML=`<h3 style="margin:0 0 6px">Supabase Catalogue Sync (V90)</h3>
-      <p style="margin:0 0 10px;font-size:13px;color:#526070">Companies and Products മാത്രം sync ചെയ്യും. മറ്റുള്ള portal data ഇപ്പോൾ മാറ്റില്ല.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" id="anV89Load" class="btn">Load from Supabase</button>
-        <button type="button" id="anV89Upload" class="btn">Upload to Supabase</button>
-      </div>
-      <p id="anV89SyncStatus" role="status" style="margin:10px 0 0;font-size:13px">Sync ചെയ്യുന്നതിന് മുമ്പ് backup എടുക്കുക.</p>`;
-    const anchor=workspace.querySelector('#adminContent')||workspace.firstElementChild;
-    if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(panel,anchor);
-    else workspace.prepend(panel);
-    document.getElementById('anV89Load').addEventListener('click',loadRemote);
-    document.getElementById('anV89Upload').addEventListener('click',uploadLocal);
-  }
-  async function requireAdmin(){
-    const c=client();if(!c)throw new Error('Supabase client ലഭ്യമല്ല. Internet connection പരിശോധിക്കുക.');
-    const {data:{session},error}=await c.auth.getSession();
-    if(error)throw error;
-    if(!session)throw new Error('ആദ്യം Admin Supabase Login ചെയ്യുക.');
-    const {data:profile,error:pe}=await c.from('user_profiles').select('role,approval_status').eq('id',session.user.id).single();
-    if(pe)throw pe;
-    if(profile?.role!=='admin'||profile?.approval_status!=='approved')throw new Error('Approved Admin access ആവശ്യമാണ്.');
-    return c;
-  }
-  async function withTimeout(promise,label,ms=20000){
-    let timer;
-    try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' response 20 seconds-നുള്ളിൽ ലഭിച്ചില്ല. Network/RLS പരിശോധിക്കണം.')),ms)})]);}
-    finally{clearTimeout(timer);}
-  }
-  async function loadRemote(){
-    const btn=document.getElementById('anV89Load');if(btn)btn.disabled=true;
-    try{
-      setStatus('Admin session പരിശോധിക്കുന്നു…');
-      const c=await withTimeout(requireAdmin(),'Admin session');
-      setStatus('Companies table വായിക്കുന്നു…');
-      const coResult=await withTimeout(c.from('companies').select('id,name,is_active,sort_order,data'),'Companies');
-      if(coResult.error)throw coResult.error;
-      const co=coResult.data||[];
-      setStatus('Products table വായിക്കുന്നു…');
-      const prResult=await withTimeout(c.from('products').select('id,company_id,name,sku,is_active,stock,data'),'Products');
-      if(prResult.error)throw prResult.error;
-      const pr=prResult.data||[];
-      if(!co.length&&!pr.length){setStatus('Supabase-ൽ catalogue ഇല്ല. ആദ്യം Upload to Supabase ഉപയോഗിക്കുക.',true);return}
-      if(!confirm(`Supabase-ൽ ${co.length} companies, ${pr.length} products കണ്ടെത്തി. ഈ browser-ലെ നിലവിലെ catalogue മാറ്റി ഇവ load ചെയ്യട്ടേ? ആദ്യം backup എടുക്കുക.`))return;
-      const companyNames=new Map(co.map(x=>[x.id,x.name]));
-      const next=pr.map(row=>{
-        const d=row.data&&typeof row.data==='object'?row.data:{};
-        return {...d,id:row.id,name:row.name,company:companyNames.get(row.company_id)||d.company||'Alpha Natural',
-          stock:Number(row.stock||0),hidden:!row.is_active};
-      });
-      if(Array.isArray(products)){products.splice(0,products.length,...next)}
-      localStorage.setItem('an_companies_v1',JSON.stringify(co.map(x=>x.name)));
-      if(typeof persistProductCatalogue==='function')persistProductCatalogue();
-      setStatus('വിജയിച്ചു: '+co.length+' companies, '+pr.length+' products load ചെയ്തു. Page reload ചെയ്യാതെ catalogue update ചെയ്തു.');
-      if(typeof renderProducts==='function') renderProducts();
-      if(typeof renderAdminTab==='function') renderAdminTab();
-      if(typeof updateCount==='function') updateCount();
-    }catch(e){console.error('V90 load error',e);setStatus('Load പരാജയപ്പെട്ടു: '+(e.message||e),true)}
-    finally{if(btn)btn.disabled=false}
-  }
-  async function uploadLocal(){
-    const btn=document.getElementById('anV89Upload');if(btn)btn.disabled=true;
-    try{
-      const c=await requireAdmin();
-      const localProducts=Array.isArray(products)?products:[];
-      const names=localCompanies();
-      if(!confirm(`ഈ browser-ലെ ${names.length} companies, ${localProducts.length} products Supabase-ലേക്ക് upload ചെയ്യട്ടേ? ഒരേ company/product ഉണ്ടെങ്കിൽ update ചെയ്യും.`))return;
-      setStatus('നിലവിലുള്ള Supabase IDs പരിശോധിക്കുന്നു…');
-      const {data:oldCo,error:oe}=await c.from('companies').select('id,name');if(oe)throw oe;
-      const coIdByName=new Map((oldCo||[]).map(x=>[String(x.name).toLowerCase(),x.id]));
-      const companyRows=names.map((name,index)=>({id:coIdByName.get(name.toLowerCase())||'co_'+slug(name),name,is_active:true,sort_order:index,data:{}}));
-      const {error:upc}=await c.from('companies').upsert(companyRows,{onConflict:'id'});if(upc)throw upc;
-      const companyIdByName=new Map(companyRows.map(x=>[x.name,x.id]));
-      const {data:oldPr,error:ope}=await c.from('products').select('id,name,company_id,stock');if(ope)throw ope;
-      const normName=v=>String(v||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase();
-      const oldByCompanyName=new Map((oldPr||[]).map(x=>[String(x.company_id||'')+'|'+normName(x.name),x]));
-      const oldById=new Map((oldPr||[]).map(x=>[String(x.id),x]));
-      const productRows=localProducts.map(p=>{
-        const company=String(p.company||'Alpha Natural').trim();
-        const company_id=companyIdByName.get(company)||('co_'+slug(company));
-        const name=String(p.name||'Unnamed product').trim();
-        // Stable ID priority: an existing ID only when it belongs to this same
-        // company/product; otherwise reuse the exact company + normalized name row.
-        const idRow=p.id?oldById.get(String(p.id)):null;
-        const nameRow=oldByCompanyName.get(String(company_id)+'|'+normName(name));
-        const existing=(idRow && String(idRow.company_id||'')===String(company_id) && normName(idRow.name)===normName(name))?idRow:nameRow;
-        const id=existing?.id || ('pr_'+slug(company+'-'+name));
-        // Stock is owned by Supabase. Never overwrite an existing cloud balance
-        // with a stale/local zero during catalogue sync.
-        const stock=existing?Number(existing.stock||0):Number(p.stock||0);
-        p.id=String(id);
-        p.stock=stock;
-        const data={...p};delete data.id;delete data.stock;
-        return {id,company_id,name,sku:p.sku||null,is_active:!p.hidden,stock,data};
-      });
-      setStatus('Companies, Products upload ചെയ്യുന്നു…');
-      const {error:upp}=await c.from('products').upsert(productRows,{onConflict:'id'});if(upp)throw upp;
-      setStatus(`വിജയിച്ചു: ${companyRows.length} companies, ${productRows.length} products Supabase-ലേക്ക് upload ചെയ്തു.`);
-    }catch(e){console.error('V89 upload error',e);setStatus('Upload പരാജയപ്പെട്ടു: '+(e.message||e),true)}
-    finally{if(btn)btn.disabled=false}
-  }
-  function boot(){
-    addPanel();
-    const target=document.getElementById('adminWorkspace');
-    if(target&&window.MutationObserver){
-      const observer=new MutationObserver(()=>addPanel());
-      observer.observe(target,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
-    }
-    document.addEventListener('DOMContentLoaded',addPanel);
-    window.addEventListener('load',addPanel);
-  }
-  boot();
-})();
-</script>
+<!-- V98.55: Removed the obsolete manual Supabase Catalogue Sync panel. -->
 
 
 <script>
@@ -4426,5 +4285,43 @@ if(typeof anV9834PreviousSave==='function'){
       if(!count)alert('ഈ Company-യിൽ products കണ്ടെത്തിയില്ല.');
     }catch(e){alert(e.message||e);}
   };
+})();
+</script>
+
+
+<script>
+/* V98.55: Remove obsolete catalogue sync panel; update footer version and retain stray-text cleanup. */
+(function(){
+  'use strict';
+  function cleanVisibleText(){
+    try{
+      const root=document.body;
+      if(!root)return;
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      const remove=[];
+      let node;
+      while((node=walker.nextNode())){
+        const value=String(node.nodeValue||'').trim();
+        if(/^\\n(?:\s*\\n)*$/.test(value)) remove.push(node);
+      }
+      remove.forEach(n=>n.parentNode&&n.parentNode.removeChild(n));
+      const footer=document.querySelector('.footer');
+      if(footer){
+        const walker2=document.createTreeWalker(footer,NodeFilter.SHOW_TEXT);
+        let n,changed=false;
+        while((n=walker2.nextNode())){
+          if(/Portal\s+V98\.\d+(?:\.\d+)?/.test(n.nodeValue||'')){
+            n.nodeValue=n.nodeValue.replace(/Portal\s+V98\.\d+(?:\.\d+)?/,'Portal V98.55');
+            changed=true;
+          }
+        }
+        if(!changed && !/V98\.55/.test(footer.textContent||'')){
+          footer.appendChild(document.createTextNode(' · Portal V98.55'));
+        }
+      }
+    }catch(e){console.warn('V98.54 display cleanup skipped:',e);}
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',cleanVisibleText,{once:true});
+  else cleanVisibleText();
 })();
 </script>
