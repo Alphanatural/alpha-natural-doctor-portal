@@ -3086,11 +3086,11 @@ document.addEventListener('DOMContentLoaded',function(){
    if(!row){host.innerHTML='<p class="pack">Select an approved doctor to configure pricing.</p>';return;}
    const pricing=pricingForDoctor(row), productsNow=localProducts();
    const companies=[...new Set(productsNow.map(companyName))].sort((a,b)=>a.localeCompare(b));
-   const companyFields=companies.map((co,i)=>`<div class="field" style="min-width:210px;flex:1"><label>${esc(co)} – Company discount %</label><input class="sp-company" data-company="${esc(co)}" type="number" min="0" max="100" step="0.1" placeholder="Inherit All discount" value="${pricing.companies?.[co]??''}"></div>`).join('');
+   const companyFields=companies.map((co,i)=>`<div class="field" style="min-width:210px;flex:1"><label>${esc(co)} – Company discount %</label><input class="sp-company" data-company="${esc(co)}" type="number" min="0" max="100" step="0.1" placeholder="Inherit All discount" value="${pricing.companies?.[co]??''}"><button type="button" class="btn outline" style="margin-top:6px" data-company="${esc(co)}" onclick="window.anApplyCompanyDiscount(this)">Select All – Apply to this Company</button></div>`).join('');
    const productRows=productsNow.map((p,i)=>{const k=productKey(p),saved=pricing.products?.[k],own=saved&&typeof saved==='object'?saved.discount_percent:(Object.prototype.hasOwnProperty.call(pricing.products||{},k)?pricing.products[k]:'');const stored=pricing.products?.[k];const eff=stored&&typeof stored==='object'?num(stored.discount_percent):discountFor(p,pricing);const final=stored&&typeof stored==='object'?Number(stored.unit_price):eff===null?Number(p.mrp||0):Number(p.mrp||0)*(1-eff/100);return `<div class="cartrow" style="align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>${esc(p.name)}</b><div class="pack">${esc(companyName(p))} · MRP ₹${Number(p.mrp||0).toFixed(2)}</div></div><div style="min-width:105px"><label style="font-size:12px">Product discount %</label><input class="sp-product" data-key="${esc(k)}" type="number" min="0" max="100" step="0.1" placeholder="Inherit" value="${own}" style="width:100px;padding:9px;border:1px solid var(--line);border-radius:9px"></div><div class="pack" style="min-width:115px">Price: <b>₹${final.toFixed(2)}</b><br>Effective: ${eff===null?'No discount':eff+'%'}</div></div>`;}).join('');
    host.innerHTML=`<h4>Cloud Special Pricing – ${esc(row.display_name||row.profile_data?.name||'Doctor')}</h4>
     <p class="pack">Changes are saved to Supabase and apply to this doctor after login. Discount is calculated on MRP.</p>
-    <div class="panel" style="padding:12px;margin:10px 0"><h4>1. All Companies / All Products</h4><div class="field"><label>Default discount %</label><input id="spAllDiscount" type="number" min="0" max="100" step="0.1" placeholder="0" value="${pricing.all_discount??''}"></div></div>
+    <div class="panel" style="padding:12px;margin:10px 0"><h4>1. All Companies / All Products</h4><div class="field"><label>Default discount %</label><input id="spAllDiscount" type="number" min="0" max="100" step="0.1" placeholder="0" value="${pricing.all_discount??''}"><button type="button" class="btn outline" style="margin-top:6px" onclick="window.anApplyAllDiscount()">Apply to All Products</button><p class="pack">Apply to All Products will replace company-wise and individual discounts for this doctor.</p></div></div>
     <div class="panel" style="padding:12px;margin:10px 0"><h4>2. Company-wise discounts</h4><p class="pack">Company discount overrides All Products discount.</p><div style="display:flex;gap:10px;flex-wrap:wrap">${companyFields||'<p class="pack">No companies/products found. Sync catalogue first.</p>'}</div></div>
     <div class="panel" style="padding:12px;margin:10px 0"><h4>3. Individual product discounts</h4><p class="pack">Product discount overrides Company and All Products discounts. Leave blank to inherit.</p><div class="field"><label>Filter company</label><select id="spProductCompany" class="select"><option value="">All companies</option>${companies.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div id="spProductRows">${productRows}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="spSaveBtn" onclick="window.anSaveCloudSpecialPricing()">Save Special Pricing to Supabase</button><button class="btn outline" onclick="window.anClearCloudSpecialPricing()">Clear all discounts</button></div>
@@ -4372,7 +4372,7 @@ if(typeof anV9834PreviousSave==='function'){
     if(f){
       const t=f.textContent||'';
       f.textContent=t.replace(/V98\\.\\d+(?:\\.\\d+)?/g,'V98.52');
-      if(!f.textContent.includes('V98.52')) f.textContent='ALPHA NATURAL · Doctor Ordering Portal · Portal V98.52 — Dr Ajesh Catalogue Visibility Fix';
+      if(!f.textContent.includes('V98.53')) f.textContent='ALPHA NATURAL · Doctor Ordering Portal · Portal V98.53 — Special Pricing Bulk Apply';
     }
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',setFooter,{once:true});
@@ -4380,3 +4380,51 @@ if(typeof anV9834PreviousSave==='function'){
 })();
 </script>
 
+
+<script>
+/* V98.53: Bulk apply global and company discounts through existing doctor_prices save flow. */
+(function(){
+  'use strict';
+  function validDiscount(value){
+    const raw=String(value??'').trim();
+    if(raw==='') throw new Error('Discount percentage enter ചെയ്യുക.');
+    const n=Number(raw);
+    if(!Number.isFinite(n)||n<0||n>100) throw new Error('Discount 0–100 ഇടയിൽ നൽകുക.');
+    return n;
+  }
+  function refreshRow(input, discount){
+    const row=input.closest('.cartrow'); if(!row)return;
+    const mrpText=row.querySelector('.pack')?.textContent||'';
+    const m=mrpText.match(/MRP\s*₹\s*([\d.]+)/i); const mrp=m?Number(m[1]):NaN;
+    const display=row.querySelectorAll('.pack')[1];
+    if(display&&Number.isFinite(mrp)){
+      const price=Math.round(mrp*(1-discount/100)*100)/100;
+      display.innerHTML='Price: <b>₹'+price.toFixed(2)+'</b><br>Effective: '+discount+'%';
+    }
+  }
+  window.anApplyAllDiscount=function(){
+    try{
+      const discount=validDiscount(document.getElementById('spAllDiscount')?.value);
+      document.querySelectorAll('.sp-company').forEach(x=>x.value='');
+      document.querySelectorAll('.sp-product').forEach(x=>{x.value=String(discount);refreshRow(x,discount);});
+      const status=document.getElementById('spSaveStatus'); if(status)status.textContent='All '+document.querySelectorAll('.sp-product').length+' products set to '+discount+'%. Save Special Pricing to Supabase അമർത്തുക.';
+    }catch(e){alert(e.message||e);}
+  };
+  window.anApplyCompanyDiscount=function(button){
+    try{
+      const company=button?.dataset.company||'';
+      const field=[...document.querySelectorAll('.sp-company')].find(x=>x.dataset.company===company);
+      const discount=validDiscount(field?.value);
+      let count=0;
+      document.querySelectorAll('.sp-product').forEach(input=>{
+        const row=input.closest('.cartrow');
+        const meta=row?.querySelector('.pack')?.textContent||'';
+        const productCompany=meta.split(' · MRP')[0].trim();
+        if(productCompany===company){input.value=String(discount);refreshRow(input,discount);count++;}
+      });
+      const status=document.getElementById('spSaveStatus'); if(status)status.textContent=company+': '+count+' products set to '+discount+'%. Save Special Pricing to Supabase അമർത്തുക.';
+      if(!count)alert('ഈ Company-യിൽ products കണ്ടെത്തിയില്ല.');
+    }catch(e){alert(e.message||e);}
+  };
+})();
+</script>
